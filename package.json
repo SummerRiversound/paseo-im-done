@@ -2,24 +2,23 @@
   "name": "paseo-im-done",
   "private": true,
   "version": "0.0.0",
+  "description": "Tidy up finished work in Paseo in one press: archive this session, its subagents, finished sibling sessions and the workspace.",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
-    "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
-    "index.server.tsx",
     "client/",
     "server/",
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.3",
-    "@tanstack/react-query": "^5.90.11",
     "@types/node": "^20.9.0",
     "@types/react": "~19.2.0",
     "react": "19.1.0",

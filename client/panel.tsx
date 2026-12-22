@@ -1,0 +1,416 @@
+import type { PluginTheme } from "@getpaseo/plugin";
+import {
+  type PluginHostProps,
+  useActionHandler,
+  useActionScope,
+  useAgent,
+  useComposers,
+  useRpc,
+  useSubscription,
+  useWorkspace,
+} from "@getpaseo/plugin/client";
+import { Icon, Shortcut, useToast } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
+import { effectiveChecks, needsConfirm } from "../shared/plan";
+import { type Row, runRpc, scanSubscription, type Step, type StepResult } from "../shared/rpc";
+import { type T, useT } from "./messages";
+import { DeleteStep } from "./delete-step";
+import { CLOSE_ACTION, OPEN_ACTION, PANEL_SCOPE } from "./panel-state";
+import { reasonText } from "./reason-text";
+import { CheckRow, ResultRow } from "./rows";
+import { isMacWeb } from "./web";
+
+export interface PanelProps {
+  agentId: string;
+  workspaceId: string;
+  theme: PluginTheme;
+  layout: PluginHostProps["layout"];
+  /**
+   * True when a key press opened the card (shortcut or Command Center): on web the primary button
+   * takes focus once, at the opening, so Enter presses it. A click on the chip leaves focus alone.
+   */
+  focusOnOpen: boolean;
+  onClose(): void;
+}
+
+type Phase = "ready" | "armed" | "running" | "result";
+
+const ARM_MS = 3000;
+// A press this soon after the list appears or a row changes is ignored: it was aimed at what was there before.
+const SETTLE_MS = 500;
+// A confirm this soon after arming is the second click of a double-click, not a confirm.
+const CONFIRM_GAP_MS = 500;
+const sm = (theme: PluginTheme) => theme.fontSize?.sm ?? 12;
+const base = (theme: PluginTheme) => theme.fontSize?.base ?? 14;
+const firstLine = (s: string) => (s.split("\n")[0] ?? "").slice(0, 200);
+
+/**
+ * "sessions 2, the workspace" from what was tidied, and for a partial run "2 done, 1 failed, 1 changed
+ * meanwhile": a session left alone because it changed did not fail.
+ */
+function summary(t: T, rows: readonly Row[], results: readonly StepResult[]) {
+  const kind = new Map(rows.map((r) => [r.key, r.kind]));
+  const ok = results.filter((r) => r.status === "archived" || r.status === "deleted" || r.status === "already");
+  const sessions = ok.filter((r) => kind.get(r.key) === "agent").length;
+  const parts = [...(sessions ? [t("summarySessions", { count: sessions })] : []), ...(ok.some((r) => kind.get(r.key) === "workspace") ? [t("summaryWorkspace")] : [])];
+  const failed = results.filter((r) => r.status === "failed").length;
+  const changed = results.filter((r) => r.status === "changed").length;
+  const partial = [
+    t("partialDone", { count: ok.length }),
+    ...(failed ? [t("partialFailed", { count: failed })] : []),
+    ...(changed ? [t("partialChanged", { count: changed })] : []),
+  ].join(", ");
+  return { text: parts.join(", "), partial: failed || changed ? partial : null };
+}
+
+/** The checklist: what to tidy, why each row is (not) checked, one button that archives, and the delete step. */
+export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, onClose }: PanelProps) {
+  const { t, locale } = useT();
+  const c = theme.colors;
+  const toast = useToast();
+  const runArchive = useRpc(runRpc);
+  const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
+
+  const [nonce, setNonce] = useState(0);
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [phase, setPhase] = useState<Phase>("ready");
+  const [rescanned, setRescanned] = useState(false);
+  const [results, setResults] = useState<StepResult[]>([]);
+  const [lastSteps, setLastSteps] = useState<Step[]>([]);
+  const [lastAction, setLastAction] = useState<"archive" | "delete">("archive");
+  const [sessionsArmed, setSessionsArmed] = useState(false);
+  // The delete step replaces the checklist until Back, a run, or a rescan.
+  const [deleting, setDeleting] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
+  // Once a run starts, later scan events are ignored: the list the user confirmed stays on screen.
+  const frozen = useRef(false);
+  const listedAt = useRef(0);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armedAt = useRef(0);
+  useEffect(() => () => void (armTimer.current && clearTimeout(armTimer.current)), []);
+
+  const scan = useSubscription(
+    scanSubscription,
+    { agentId, workspaceId, target: "workspace", timeZone: timeZone.slice(0, 64), locale: locale.slice(0, 16), nonce },
+    (e) => {
+      if (frozen.current) return;
+      if (e.type === "list") {
+        listedAt.current = Date.now();
+        setRows(e.rows);
+        setOverrides(new Map());
+        setCanDelete(e.canDelete);
+      } else if (e.type === "row") {
+        // A verdict may just have changed a check: a press right now was aimed at the old list, and a
+        // confirm armed for the old checks no longer says what the next press would run.
+        listedAt.current = Date.now();
+        disarm();
+        setRows((rs) => rs && rs.map((r) => (r.key === e.row.key ? e.row : r)));
+      }
+    },
+  );
+
+  // Live state of this session and its workspace, so the button reacts without a rescan.
+  const status = useAgent(agentId, (a) => a.status);
+  const attention = useAgent(agentId, (a) => a.attentionReason);
+  const workRunning = useAgent(agentId, (a) => (a.backgroundWork?.count ?? 0) > 0);
+  const wsState = useWorkspace(workspaceId, (w) => (w.archivingAt ? "archiving" : "live"));
+  const [composer] = useComposers({ agentId });
+  const draft = !!composer?.prompt.trim();
+
+  const scope = useActionScope(PANEL_SCOPE);
+  useActionHandler(CLOSE_ACTION, () => onClose(), { scope });
+
+  // On web, the opening shortcut leaves focus in the composer; move it to the button so Enter presses
+  // it. Only once, right at the opening (the button is there, disabled, while the list loads): focus
+  // never jumps later, when the list arrives and the user may be typing elsewhere.
+  const button = useRef<View>(null);
+  useEffect(() => {
+    if (focusOnOpen && Platform.OS === "web") (button.current as unknown as { focus?: () => void } | null)?.focus?.();
+  }, []);
+
+  const checks = useMemo(() => effectiveChecks(rows ?? [], overrides), [rows, overrides]);
+  const checked = (rows ?? []).filter((r) => checks.get(r.key)?.checked);
+  const current = rows?.find((r) => r.role === "current");
+  const confirm = needsConfirm(checked, draft);
+
+  // Rules 1-3 of the button: live state of this session, then the workspace.
+  const sessionWhy = (() => {
+    if (status === "running" || status === "initializing" || attention === "permission") return t("turnRunning");
+    // The queue and waitingOn have no live value on the client, so they come from the scan. Background
+    // work does: that block clears by itself when the work ends (the server re-checks it at run time).
+    const r = current?.state === "blocked" ? current.reason : undefined;
+    if (r?.code === "queued" || (r?.code === "background" && (r.params?.on !== "work" || workRunning))) return reasonText(t, r);
+    return null;
+  })();
+  const liveWhy = sessionWhy ?? (wsState !== "live" ? t("workspaceGone") : null);
+  const disabledWhy = liveWhy ?? (checked.length === 0 ? t("nothingChecked") : null);
+
+  const disarm = () => {
+    if (armTimer.current) clearTimeout(armTimer.current);
+    armTimer.current = null;
+    setPhase((p) => (p === "armed" ? "ready" : p));
+    setSessionsArmed(false);
+  };
+  const toStep = (r: Row): Step => ({ key: r.key, kind: r.kind, id: r.id, role: r.role === "member" ? "sibling" : r.role, stamp: r.stamp });
+
+  const toggle = (key: string) => {
+    disarm();
+    setOverrides((m) => new Map(m).set(key, !checks.get(key)?.checked));
+  };
+
+  const start = async (steps: Step[], action: "archive" | "delete" = "archive") => {
+    const show = toast; // kept: the card may unmount when this session or its workspace goes
+    const listed = rows ?? [];
+    frozen.current = true;
+    setPhase("running");
+    setLastSteps(steps);
+    setLastAction(action);
+    try {
+      const out = await runArchive({ action, agentId, workspaceId, steps });
+      if (out.outcome === "changed") {
+        frozen.current = false;
+        setDeleting(false);
+        setRescanned(true);
+        setRows(null);
+        setResults([]);
+        setPhase("ready");
+        setNonce((n) => n + 1);
+        return;
+      }
+      setResults((prev) => [...prev.filter((p) => !out.results.some((r) => r.key === p.key)), ...out.results]);
+      setPhase("result");
+      const s = summary(t, listed, out.results);
+      if (s.partial) show.show(s.partial, { variant: "warning" });
+      else if (s.text) show.show(t(action === "delete" ? "toastDeleted" : "toastArchived", { summary: s.text }), { variant: "success" });
+    } catch (e) {
+      frozen.current = false;
+      setPhase(results.length ? "result" : "ready");
+      show.error(t("runFailed", { error: firstLine(e instanceof Error ? e.message : String(e)) }));
+    }
+  };
+
+  const press = () => {
+    if (disabledWhy || phase === "running" || !rows || Date.now() - listedAt.current < SETTLE_MS) return;
+    if (confirm && phase !== "armed") {
+      armedAt.current = Date.now();
+      setPhase("armed");
+      armTimer.current = setTimeout(() => setPhase((p) => (p === "armed" ? "ready" : p)), ARM_MS);
+      return;
+    }
+    if (confirm && Date.now() - armedAt.current < CONFIRM_GAP_MS) return;
+    if (armTimer.current) clearTimeout(armTimer.current);
+    void start(checked.map(toStep));
+  };
+
+  // After the workspace stopped on a warning: the sessions the user checked themselves, without the
+  // workspace lock (which had checked every session, blocked ones too). Same two-press rules.
+  const sessionsOnly = (() => {
+    if (!rows) return [];
+    const ws = rows.find((r) => r.kind === "workspace");
+    const own = effectiveChecks(rows, ws ? new Map(overrides).set(ws.key, false) : overrides);
+    const done = new Set(results.map((r) => r.key));
+    return rows.filter((r) => r.kind === "agent" && own.get(r.key)?.checked && !done.has(r.key));
+  })();
+  const sessionsConfirm = needsConfirm(sessionsOnly, draft);
+  const pressSessionsOnly = () => {
+    if (liveWhy || phase === "running" || sessionsOnly.length === 0) return;
+    if (sessionsConfirm && !sessionsArmed) {
+      armedAt.current = Date.now();
+      setSessionsArmed(true);
+      armTimer.current = setTimeout(() => setSessionsArmed(false), ARM_MS);
+      return;
+    }
+    if (sessionsConfirm && Date.now() - armedAt.current < CONFIRM_GAP_MS) return;
+    if (armTimer.current) clearTimeout(armTimer.current);
+    setSessionsArmed(false);
+    void start(sessionsOnly.map(toStep));
+  };
+
+  const header = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 6 }}>
+      <Text style={{ flex: 1, color: c.foreground, fontSize: base(theme), fontWeight: "600" }}>{t("title")}</Text>
+      <Shortcut action={OPEN_ACTION} />
+    </View>
+  );
+
+  const muted = (text: string, icon?: string, color = c.foregroundMuted) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8 }}>
+      {icon ? <Icon name={icon} size={14} color={color} /> : null}
+      <Text style={{ flex: 1, color, fontSize: sm(theme) }}>{text}</Text>
+    </View>
+  );
+
+  const textButton = (label: string, onPress: () => void, color = c.foreground) => (
+    <Pressable accessibilityRole="button" hitSlop={6} onPress={onPress} style={{ alignSelf: "flex-start", paddingVertical: 6 }}>
+      <Text style={{ color, fontSize: sm(theme), fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+
+  const armed = phase === "armed";
+  const primary = (why: string | null, busy: boolean) => (
+    <Pressable
+      ref={button}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!why || busy }}
+      accessibilityLabel={armed && confirm ? confirmLabel(t, confirm) : t("archive")}
+      disabled={!!why || busy}
+      onPress={press}
+      // Focus moved away (a click into the composer): a half-made confirm is dropped.
+      onBlur={disarm}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: armed ? c.statusDanger : c.accent,
+        backgroundColor: armed ? "transparent" : c.accent,
+        opacity: why || (busy && phase !== "running") ? 0.45 : 1,
+      }}
+    >
+      {phase === "running" ? <Icon name="LoaderCircle" size={14} color={c.accentForeground} /> : null}
+      <Text style={{ color: armed ? c.statusDanger : c.accentForeground, fontSize: sm(theme), fontWeight: "600" }}>
+        {armed && confirm ? confirmLabel(t, confirm) : t("archive")}
+      </Text>
+    </Pressable>
+  );
+
+  let body;
+  let footer = null;
+  if (scan.status === "error" && !frozen.current) {
+    body = (
+      <View>
+        {muted(t("scanFailed"), "CircleX", c.statusDanger)}
+        {textButton(t("retry"), () => setNonce((n) => n + 1))}
+      </View>
+    );
+  } else if (rows && phase === "result") {
+    const s = summary(t, rows, results);
+    footer = (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: sm(theme) }}>
+          {s.partial ?? (s.text ? t(results.some((r) => r.status === "deleted") ? "toastDeleted" : "toastArchived", { summary: s.text }) : "")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onClose}
+          style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: c.border }}
+        >
+          <Text style={{ color: c.foreground, fontSize: sm(theme), fontWeight: "600" }}>{t("close")}</Text>
+        </Pressable>
+      </View>
+    );
+  } else if (rows && deleting) {
+    body = (
+      <DeleteStep
+        theme={theme}
+        t={t}
+        layout={layout}
+        rows={rows}
+        busy={phase === "running"}
+        // Work in flight in this session: only matters when this session is picked (the step checks).
+        currentWhy={sessionWhy}
+        onBack={() => setDeleting(false)}
+        onRun={(picked) => void start(picked.map(toStep), "delete")}
+      />
+    );
+  } else {
+    // Loading and ready share this footer, so the focused button stays the same element when the list arrives.
+    const why = rows ? disabledWhy : null;
+    const deleteOff = !rows || phase === "running" || !canDelete;
+    footer = (
+      <View style={{ flexDirection: layout.compact ? "column" : "row", alignItems: layout.compact ? "stretch" : "center", gap: 8 }}>
+        {rows ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: deleteOff }}
+              accessibilityHint={canDelete ? undefined : t("deleteUnavailableCli")}
+              hitSlop={6}
+              disabled={deleteOff}
+              onPress={() => {
+                disarm();
+                setDeleting(true);
+              }}
+              style={{ paddingVertical: 6, opacity: deleteOff ? 0.45 : 1 }}
+            >
+              <Text style={{ color: c.statusDanger, fontSize: sm(theme), fontWeight: "600" }}>{t("deleteOpen")}</Text>
+            </Pressable>
+            {canDelete ? null : <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: sm(theme) }}>{t("deleteUnavailableCli")}</Text>}
+          </View>
+        ) : null}
+        <Text style={{ flex: layout.compact ? undefined : 1, textAlign: layout.compact ? "left" : "right", color: c.foregroundMuted, fontSize: sm(theme) }}>{why ?? ""}</Text>
+        {primary(why, !rows || phase === "running")}
+      </View>
+    );
+  }
+
+  if (!body && !rows) {
+    body = (
+      <View>
+        {rescanned ? muted(t("rescanned"), "RefreshCw", c.statusWarning) : null}
+        {muted(t("reading"), "LoaderCircle")}
+      </View>
+    );
+  } else if (!body && rows) {
+    const resultOf = new Map(results.map((r) => [r.key, r]));
+    const archivedKeys = layout.platform === "web" ? (isMacWeb() ? "⌘Y" : "Ctrl+Y") : null;
+    const wsInLast = lastSteps.some((s) => s.kind === "workspace");
+    const busy = phase === "running" || phase === "result";
+    // After a delete, rows it did not touch show unchecked: their archive checks did not run.
+    const afterDelete = phase === "result" && lastAction === "delete";
+    body = (
+      <View>
+        {rescanned && phase !== "result" ? muted(t("rescanned"), "RefreshCw", c.statusWarning) : null}
+        {rows.map((row, i) => {
+          const result = resultOf.get(row.key);
+          if (result) {
+            const action =
+              result.status === "blocked" && wsInLast && phase === "result" && sessionsOnly.length > 0 ? (
+                <View>
+                  {textButton(
+                    sessionsArmed && sessionsConfirm ? confirmLabel(t, sessionsConfirm) : t("sessionsOnly"),
+                    pressSessionsOnly,
+                    sessionsArmed ? c.statusDanger : c.foreground,
+                  )}
+                  {liveWhy ? <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{liveWhy}</Text> : null}
+                </View>
+              ) : undefined;
+            return <ResultRow key={row.key} theme={theme} t={t} row={row} result={result} first={i === 0} archivedKeys={archivedKeys} action={action} />;
+          }
+          return (
+            <CheckRow
+              key={row.key}
+              theme={theme}
+              t={t}
+              row={row}
+              check={(!afterDelete && checks.get(row.key)) || { checked: false, locked: false }}
+              disabled={busy}
+              draft={draft}
+              first={i === 0}
+              onToggle={toggle}
+            />
+          );
+        })}
+      </View>
+    );
+  }
+
+  return (
+    // The chat draws the frame: no card border or fill here, one top line to set it apart from the chat.
+    <View style={{ marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+      {header}
+      {body}
+      {footer ? <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: 6 }}>{footer}</View> : null}
+    </View>
+  );
+}
+
+function confirmLabel(t: T, confirm: NonNullable<ReturnType<typeof needsConfirm>>) {
+  return confirm.key === "archiveConfirm" ? t("archiveConfirm", { count: confirm.count }) : t(confirm.key);
+}

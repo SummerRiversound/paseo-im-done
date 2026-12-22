@@ -1,12 +1,10 @@
-import { Linking, Platform } from "react-native";
+import { Platform } from "react-native";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
-declare const window: { open(url: string, target: string, features: string): unknown };
+declare const navigator: { platform?: string; userAgent?: string } | undefined;
 
-export async function openExternal(url: string): Promise<void> {
-  if (Platform.OS === "web") {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  await Linking.openURL(url);
+/** Whether a web or desktop build runs on macOS, to name ⌘ or Ctrl keys. False on native. */
+export function isMacWeb(): boolean {
+  if (Platform.OS !== "web" || typeof navigator === "undefined") return false;
+  return /mac/i.test(navigator.platform ?? "") || /mac os x/i.test(navigator.userAgent ?? "");
 }

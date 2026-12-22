@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cursorStamp, readLastTurn, type TimelineEntry } from "../shared/turn.ts";
+
+const user = (text: string): TimelineEntry => ({ item: { type: "user_message", text } });
+const said = (text: string): TimelineEntry => ({ item: { type: "assistant_message", text } });
+const other = (type: string, text?: string): TimelineEntry => ({ item: { type, ...(text ? { text } : {}) } });
+
+test("several assistant messages after the last user message are joined", () => {
+  const t = readLastTurn([user("old ask"), said("old answer"), user("fix the login bug"), said("Looking at it."), said("Fixed and tested.")]);
+  assert.equal(t.user, "fix the login bug");
+  assert.equal(t.assistant, "Looking at it.\nFixed and tested.");
+  assert.equal(t.lastType, "assistant_message");
+});
+
+test("tool calls, reasoning and todos are left out", () => {
+  const t = readLastTurn([user("go"), other("reasoning", "thinking hard"), other("tool_call"), said("Done."), other("todo"), other("notification")]);
+  assert.equal(t.assistant, "Done.");
+  assert.equal(t.lastType, "notification");
+});
+
+test("an empty assistant part or an error as the last item marks the turn unfinished", () => {
+  assert.equal(readLastTurn([user("go"), other("tool_call")]).assistant, "");
+  assert.equal(readLastTurn([user("go"), said("Working."), other("error")]).lastType, "error");
+  assert.equal(readLastTurn([]).lastType, null);
+});
+
+test("long user and assistant parts keep their ends", () => {
+  const t = readLastTurn([user(`${"x".repeat(500)}END`), said(`${"y".repeat(2000)}LAST`)]);
+  assert.equal(t.user.length, 400);
+  assert.ok(t.user.endsWith("END"));
+  assert.equal(t.assistant.length, 1500);
+  assert.ok(t.assistant.endsWith("LAST"));
+});
+
+test("the quote is the last sentence without Markdown marks, at most 60 characters", () => {
+  assert.equal(readLastTurn([user("go"), said("I changed two files. **All tests pass.**")]).quote, "All tests pass.");
+  assert.equal(readLastTurn([user("go"), said("Summary:\n- fixed `login`\n- added tests")]).quote, "added tests");
+  const long = readLastTurn([user("go"), said(`Ok. ${"word ".repeat(30)}`)]).quote;
+  assert.equal(long.length, 60);
+  assert.ok(long.endsWith("…"));
+});
+
+test('the end cursor becomes "epoch:seq"', () => {
+  assert.equal(cursorStamp({ epoch: "e1", seq: 42 }), "e1:42");
+  assert.equal(cursorStamp(null), "");
+});

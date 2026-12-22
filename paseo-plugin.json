@@ -1,7 +1,14 @@
 {
   "id": "paseo-im-done",
-  "$comment": "Add \"name\": \"My plugin\" to set a display name. Add \"icon\": \"assets/icon.png\" for a PNG inside the package. Capture default media screenshots in English (Settings -> Language -> English) using paths relative to this manifest or HTTPS URLs, and put localized screenshots in translations.<locale>.media. Include local assets in package.json files.",
+  "name": "im done",
+  "description": "Tidy up finished work in one press: archive this session, its subagents, finished sibling sessions and the workspace, with AI reading which sessions are really done.",
   "media": [],
+  "translations": {
+    "ko": {
+      "name": "im done",
+      "description": "끝난 일을 한 번에 정리합니다. 이 세션, 서브에이전트, 끝난 다른 세션, 워크스페이스를 보관하고, 정말 끝났는지는 AI가 마지막 대화를 읽어 판단합니다."
+    }
+  },
   "requirements": {
     "paseo": ">=0.22.3"
   }

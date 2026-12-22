@@ -1,0 +1,128 @@
+import type { SubscriptionEvent, SubscriptionInput } from "@getpaseo/plugin";
+import type { PluginSubscriptionContext } from "@getpaseo/plugin/server";
+import { sentenceBlock } from "../shared/heuristics";
+import { type JudgeItem, pickForJudge } from "../shared/judge";
+import { agentKey, type SessionInput, sessionRow, workspaceRow } from "../shared/plan";
+import type { Row, scanSubscription } from "../shared/rpc";
+import { agentBlock, openPr, type SessionRole } from "../shared/rules";
+import type { LastTurn } from "../shared/turn";
+import { findPaseo } from "./cli";
+import { runJudge } from "./judge";
+import { type Agent, isJudge, lastTurn, queueLength, subagentsOf, visibleAgents, type Workspace } from "./read";
+
+type Input = SubscriptionInput<typeof scanSubscription>;
+type Ctx = PluginSubscriptionContext<SubscriptionEvent<typeof scanSubscription>>;
+
+/** A sibling that passed stages 1 and 2: its last turn goes to the judge. */
+interface ToJudge {
+  agent: Agent;
+  turn: LastTurn;
+  cursor: string;
+}
+
+/**
+ * Reads this session, its subagents, the other sessions of the workspace and the workspace, applies
+ * the snapshot rules (stage 1) and the last-turn sentence rules (stage 2), and pushes one list.
+ * Siblings that pass both show as reading; a judge (stage 3) then reads them, and their rows and the
+ * recomputed workspace row follow as `row` events, then one `judged` event.
+ */
+export async function serveScan(input: Input, { paseo, push, signal }: Ctx) {
+  // Looked up alongside the reads, not after them: the first lookup runs `paseo --version`.
+  const cli = findPaseo();
+  const [found, ws] = await Promise.all([paseo.agents.ref(input.agentId).refresh(), paseo.workspaces.ref(input.workspaceId).refresh()]);
+  const current = found?.agent;
+  if (!current || !ws || current.workspaceId !== input.workspaceId) throw new Error("This session or its workspace is no longer there.");
+
+  const [subagents, visible] = await Promise.all([subagentsOf(paseo, current.id, input.workspaceId), visibleAgents(paseo, input.workspaceId)]);
+  const subIds = new Set(subagents.map((a) => a.id));
+  const siblings = visible.filter((a) => a.id !== current.id && !subIds.has(a.id) && !isJudge(a));
+  const sessions: { agent: Agent; role: SessionRole }[] = [
+    { agent: current, role: "current" },
+    ...subagents.filter((a) => !isJudge(a)).map((agent) => ({ agent, role: "subagent" as const })),
+    ...siblings.map((agent) => ({ agent, role: "sibling" as const })),
+  ];
+
+  const now = new Date();
+  const prOpen = openPr(ws);
+  const queues = await Promise.all(sessions.map((s) => queueLength(paseo, s.agent.id)));
+  const toJudge: ToJudge[] = [];
+  const rows: Row[] = await Promise.all(
+    sessions.map(async ({ agent, role }, i): Promise<Row> => {
+      const parentKey = role === "subagent" ? agentKey(current.id) : undefined;
+      const block = agentBlock(agent, { queue: queues[i], prOpen, now, timeZone: input.timeZone, role });
+      if (block || role !== "sibling") return sessionRow({ agent, role, block, parentKey });
+      // Stage 2: read the last turn; one that cannot be read blocks this row, not the scan.
+      try {
+        const { turn, cursor } = await lastTurn(paseo, agent.id);
+        const sentence = sentenceBlock(turn);
+        if (!sentence) toJudge.push({ agent, turn, cursor });
+        return sessionRow({ agent, role, block: sentence, cursor, quote: turn.quote || undefined, reading: !sentence });
+      } catch {
+        return sessionRow({ agent, role, block: { code: "read_failed" } });
+      }
+    }),
+  );
+
+  const visibleIds = visible.filter((a) => !isJudge(a)).map((a) => a.id);
+  const wsRow = (sessionRows: readonly Row[]) => workspaceRow({ ws, sessionRows, prOpen, visibleAgentIds: visibleIds });
+  rows.push(wsRow(rows));
+
+  const canDelete = (await cli) !== null;
+  if (signal.aborted) return;
+  await push({ type: "list", rows, project: null, canDelete });
+  const blocked = rows.filter((r) => r.state === "blocked").length;
+  console.log(`[im-done] scan: ${rows.length - 1} sessions, ${blocked} blocked, ${toJudge.length} to read`);
+
+  if (toJudge.length > 0) {
+    // Not awaited: the subscription is open now, and the rows follow as the judge answers.
+    void judge(input, { paseo, push, signal }, ws, rows, toJudge, wsRow).catch((e) =>
+      console.log(`[im-done] judge step failed: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`),
+    );
+  }
+  // Stay open until the card folds; folding aborts `signal`, which archives a judge still reading.
+  return () => {};
+}
+
+async function judge(
+  input: Input,
+  { paseo, push, signal }: Pick<Ctx, "paseo" | "push" | "signal">,
+  ws: Workspace,
+  listed: readonly Row[],
+  toJudge: readonly ToJudge[],
+  wsRow: (sessionRows: readonly Row[]) => Row,
+) {
+  const items = toJudge.map(
+    (s): JudgeItem => ({
+      id: s.agent.id,
+      title: s.agent.title ?? "",
+      user: s.turn.user,
+      assistant: s.turn.assistant,
+      lastUserMessageAt: s.agent.lastUserMessageAt ?? null,
+    }),
+  );
+  const rows = [...listed]; // the pushed list stays as it was sent
+  const { judged, tooMany } = pickForJudge(items);
+  const verdicts = await runJudge(paseo, ws.id, judged, input.locale, signal);
+  if (signal.aborted) return;
+
+  const failed = verdicts === "ai_failed";
+  const over = new Set(tooMany.map((i) => i.id));
+  for (const { agent, turn, cursor } of toJudge) {
+    let verdict: NonNullable<SessionInput["verdict"]>;
+    if (over.has(agent.id)) verdict = { verdict: "unclear", reason: { code: "too_many" } };
+    else if (failed) verdict = { verdict: "unclear", reason: { code: "ai_failed" } };
+    else {
+      const v = verdicts.get(agent.id) ?? { verdict: "unclear" as const, reason: "" };
+      verdict = { verdict: v.verdict, reason: v.reason ? { code: "ai", text: v.reason } : { code: "ai" } };
+    }
+    const row = sessionRow({ agent, role: "sibling", block: null, cursor, quote: turn.quote || undefined, verdict });
+    const i = rows.findIndex((r) => r.key === row.key);
+    if (i >= 0) rows[i] = row;
+    if (signal.aborted) return;
+    await push({ type: "row", row });
+  }
+  const w = wsRow(rows.filter((r) => r.kind === "agent"));
+  if (signal.aborted) return;
+  await push({ type: "row", row: w });
+  await push({ type: "judged", failed });
+}
