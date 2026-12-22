@@ -13,7 +13,7 @@ import { Icon, Shortcut, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { effectiveChecks, needsConfirm } from "../shared/plan";
-import { type Row, runRpc, scanSubscription, type Step, type StepResult } from "../shared/rpc";
+import { type Reason, type Row, runRpc, scanSubscription, type Step, type StepResult } from "../shared/rpc";
 import { type T, useT } from "./messages";
 import { DeleteStep } from "./delete-step";
 import { CLOSE_ACTION, OPEN_ACTION, PANEL_SCOPE } from "./panel-state";
@@ -44,6 +44,7 @@ const CONFIRM_GAP_MS = 500;
 const sm = (theme: PluginTheme) => theme.fontSize?.sm ?? 12;
 const base = (theme: PluginTheme) => theme.fontSize?.base ?? 14;
 const firstLine = (s: string) => (s.split("\n")[0] ?? "").slice(0, 200);
+const IN_FLIGHT_CODES = new Set(["running", "permission", "queued", "background"]);
 
 /**
  * "sessions 2, the workspace" from what was tidied, and for a partial run "2 done, 1 failed, 1 changed
@@ -133,19 +134,35 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   const checks = useMemo(() => effectiveChecks(rows ?? [], overrides), [rows, overrides]);
   const checked = (rows ?? []).filter((r) => checks.get(r.key)?.checked);
   const current = rows?.find((r) => r.role === "current");
-  const confirm = needsConfirm(checked, draft);
 
-  // Rules 1-3 of the button: live state of this session, then the workspace.
-  const sessionWhy = (() => {
-    if (status === "running" || status === "initializing" || attention === "permission") return t("turnRunning");
-    // The queue and waitingOn have no live value on the client, so they come from the scan. Background
-    // work does: that block clears by itself when the work ends (the server re-checks it at run time).
+  // Work still going in this session, live. The queue and waitingOn have no live value on the client,
+  // so they come from the scan. Background work does: that clears by itself when the work ends.
+  const inFlight: Reason | null = (() => {
+    if (status === "running" || status === "initializing") return { code: "running" };
+    if (attention === "permission") return { code: "permission" };
     const r = current?.state === "blocked" ? current.reason : undefined;
-    if (r?.code === "queued" || (r?.code === "background" && (r.params?.on !== "work" || workRunning))) return reasonText(t, r);
+    if (r?.code === "queued" || (r?.code === "background" && (r.params?.on !== "work" || workRunning))) return r;
     return null;
   })();
-  const liveWhy = sessionWhy ?? (wsState !== "live" ? t("workspaceGone") : null);
+  // Blocks the delete step only: archiving a busy session is allowed (a message brings it back), it warns.
+  const sessionWhy = inFlight ? (inFlight.code === "running" || inFlight.code === "permission" ? t("turnRunning") : reasonText(t, inFlight)) : null;
+  const currentChecked = checked.some((r) => r.role === "current");
+  const confirm = needsConfirm(checked, draft) ?? (inFlight && currentChecked ? ({ key: "archiveConfirm", count: 1 } as const) : null);
+  const liveWhy = wsState !== "live" ? t("workspaceGone") : null;
   const disabledWhy = liveWhy ?? (checked.length === 0 ? t("nothingChecked") : null);
+
+  // The line the user reads first: is this session done? It only warns; the button decides nothing.
+  const head = ((): { text: string; icon: string; color: string } | null => {
+    if (!current) return null;
+    const warn = (text: string) => ({ text, icon: "TriangleAlert", color: c.statusWarning });
+    if (inFlight) return warn(inFlight.code === "running" ? t("headRunning") : t("headBusy", { why: reasonText(t, inFlight) }));
+    if (current.state === "reading") return { text: t("headReading"), icon: "LoaderCircle", color: c.foregroundMuted };
+    // A block the scan saw that has cleared live (the turn ended): the run re-checks and rescans.
+    if (current.state === "blocked") return IN_FLIGHT_CODES.has(current.reason?.code ?? "") ? null : warn(t("headNotDone"));
+    if (current.verdict === "done") return { text: t("headDone"), icon: "Check", color: c.statusSuccess };
+    if (current.verdict === "unclear") return warn(t("headUnclear"));
+    return current.verdict ? warn(t("headNotDone")) : null;
+  })();
 
   const disarm = () => {
     if (armTimer.current) clearTimeout(armTimer.current);
@@ -405,6 +422,14 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     // The chat draws the frame: no card border or fill here, one top line to set it apart from the chat.
     <View style={{ marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.border }}>
       {header}
+      {head && phase !== "result" && !deleting ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingBottom: 6 }}>
+          <View style={{ paddingTop: 2 }}>
+            <Icon name={head.icon} size={14} color={head.color} />
+          </View>
+          <Text style={{ flex: 1, color: head.color, fontSize: sm(theme), lineHeight: sm(theme) + 5 }}>{head.text}</Text>
+        </View>
+      ) : null}
       {body}
       {footer ? <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: 6 }}>{footer}</View> : null}
     </View>

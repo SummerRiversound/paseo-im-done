@@ -1,4 +1,4 @@
-// Stage 3: one background agent reads the last turn of the siblings that passed every rule and says
+// Stage 3: one background agent reads the last turn of this session and the siblings that passed every rule and says
 // whether each piece of work is finished. Pure parts only: who goes, the prompt, the model choice and
 // the check of the answer.
 import { stripMarks } from "./markdown.ts";

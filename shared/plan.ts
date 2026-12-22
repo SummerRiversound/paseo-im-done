@@ -68,7 +68,11 @@ export interface SessionInput {
 export const agentKey = (id: string) => `agent:${id}`;
 export const workspaceKey = (id: string) => `workspace:${id}`;
 
-/** One session row with its default check. Only siblings the AI judged done are pre-checked. */
+/**
+ * One session row with its default check. Only siblings the AI judged done are pre-checked. This
+ * session stays checked whatever the rules or the AI say: pressing its chip says the user is done, so
+ * a verdict only warns (archive asks for a second press); archiving can be undone by messaging it.
+ */
 export function sessionRow(s: SessionInput): Row {
   const a = s.agent;
   const base = {
@@ -83,11 +87,12 @@ export function sessionRow(s: SessionInput): Row {
     stamp: agentStamp(a, s.cursor),
     ...(s.quote ? { quote: s.quote.slice(0, 80) } : {}),
   };
-  if (s.block) return { ...base, state: "blocked", checked: s.role === "current", reason: s.block };
-  if (s.role !== "sibling") return { ...base, state: "ready", checked: true };
-  if (s.reading) return { ...base, state: "reading", checked: false };
-  if (!s.verdict) return { ...base, state: "ready", checked: false, verdict: "unclear", reason: { code: "no_ai" } };
-  return { ...base, state: "ready", checked: s.verdict.verdict === "done", verdict: s.verdict.verdict, reason: s.verdict.reason };
+  const keep = s.role === "current";
+  if (s.block) return { ...base, state: "blocked", checked: keep, reason: s.block };
+  if (s.role === "subagent") return { ...base, state: "ready", checked: true };
+  if (s.reading) return { ...base, state: "reading", checked: keep };
+  if (!s.verdict) return keep ? { ...base, state: "ready", checked: true } : { ...base, state: "ready", checked: false, verdict: "unclear", reason: { code: "no_ai" } };
+  return { ...base, state: "ready", checked: keep || s.verdict.verdict === "done", verdict: s.verdict.verdict, reason: s.verdict.reason };
 }
 
 export interface WorkspaceInput {
@@ -99,7 +104,8 @@ export interface WorkspaceInput {
 
 /** The workspace row, pre-checked only when every rule passes and every session row is checked. */
 export function workspaceRow({ ws, sessionRows, prOpen, visibleAgentIds }: WorkspaceInput): Row {
-  const block = workspaceBlock(ws, sessionRows, prOpen);
+  // A row checked against its verdict (this session not found done) is not settled either.
+  const block = workspaceBlock(ws, sessionRows.map((r) => ({ checked: r.checked && !againstVerdict(r) })), prOpen);
   return {
     key: workspaceKey(ws.id),
     kind: "workspace",
@@ -158,13 +164,13 @@ export function deleteHold(r: Row): Reason | null {
 }
 
 /**
- * The delete step's first picks: this session and its subagents, only when the rules found them
- * done. Siblings start unpicked (deleting another session is chosen by hand), and a blocked row
+ * The delete step's first picks: this session and its subagents, only when the rules (and, for this
+ * session, the AI) found them done. Siblings start unpicked (deleting another session is chosen by hand), and a blocked row
  * (error, queued, background, ...) is never pre-picked.
  */
 export function deleteDefaults(rows: readonly Row[]): Map<string, boolean> {
   return new Map(
-    rows.filter((r) => r.kind === "agent").map((r) => [r.key, r.state === "ready" && !r.running && (r.role === "current" || r.role === "subagent")]),
+    rows.filter((r) => r.kind === "agent").map((r) => [r.key, r.state === "ready" && !r.running && (r.verdict === undefined || r.verdict === "done") && (r.role === "current" || r.role === "subagent")]),
   );
 }
 

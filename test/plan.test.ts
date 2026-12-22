@@ -173,3 +173,31 @@ test("this session's background work that ended since the scan is not a change; 
   // Anything else that changed still counts.
   assert.equal(stampMatches("current", agentStamp(agent("cur", { status: "running" })), busy), false);
 });
+
+test("this session stays checked while it is read and after a not-done verdict, and shows the verdict", () => {
+  const reading = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", reading: true });
+  assert.equal(reading.state, "reading");
+  assert.equal(reading.checked, true);
+  const waiting = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "waiting_user", reason: { code: "ai", text: "Asks A or B." } } });
+  assert.equal(waiting.checked, true);
+  assert.equal(waiting.verdict, "waiting_user");
+  assert.deepEqual(waiting.reason, { code: "ai", text: "Asks A or B." });
+  // Archiving it anyway takes a second press.
+  assert.deepEqual(needsConfirm([waiting], false), { key: "archiveConfirm", count: 1 });
+  const done = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "done", reason: { code: "ai" } } });
+  assert.equal(needsConfirm([done], false), null);
+});
+
+test("this session not found done keeps the workspace unchecked", () => {
+  const notDone = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "unclear", reason: { code: "ai" } } });
+  assert.equal(workspaceRow({ ws, sessionRows: [notDone], prOpen: null, visibleAgentIds: ["cur"] }).checked, false);
+  const running = sessionRow({ agent: agent("cur", { status: "running" }), role: "current", block: { code: "running" } });
+  assert.equal(workspaceRow({ ws, sessionRows: [running], prOpen: null, visibleAgentIds: ["cur"] }).checked, false);
+  const done = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "done", reason: { code: "ai" } } });
+  assert.equal(workspaceRow({ ws, sessionRows: [done], prOpen: null, visibleAgentIds: ["cur"] }).checked, true);
+});
+
+test("the delete step does not pre-select this session when it was not found done", () => {
+  const notDone = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "waiting_user", reason: { code: "ai" } } });
+  assert.equal(deleteDefaults([notDone]).get("agent:cur"), false);
+});
