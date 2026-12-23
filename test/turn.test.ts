@@ -51,3 +51,9 @@ test("the quote skips a closing note in parentheses, such as one a stop hook mak
   // A reply that is nothing but a parenthesis still quotes it.
   assert.equal(lastSentence("(No changes needed.)"), "(No changes needed.)");
 });
+
+test("the quote finds the last sentence in Chinese and Japanese, which put no space after a full stop", () => {
+  assert.equal(lastSentence("已修复。新增了 2 个测试。48 个测试全部通过。"), "48 个测试全部通过。");
+  assert.equal(lastSentence("修正しました。どちらで進めますか？"), "どちらで進めますか？");
+  assert.equal(lastSentence("Kept v1.2 as is. All 3.5k tests pass."), "All 3.5k tests pass.");
+});
