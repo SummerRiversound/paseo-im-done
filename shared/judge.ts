@@ -145,7 +145,7 @@ const PREFERRED = ["claude", "codex"];
 // A small fast model is enough to read a few messages.
 const SMALL = /haiku|mini|flash|fast/i;
 // The provider's own mode does the guarding (the tool policy only answers requests the mode sends):
-// planning (Claude's plan mode) first, then ask-for-everything. A provider with neither is not used.
+// planning first, then ask-for-everything. A provider with neither is not used.
 // colorTier is a display label, so it is trusted only from Paseo's built-in providers: a custom
 // provider can label any mode "safe".
 const SAFE_TIERS = ["planning", "safe"];
@@ -158,17 +158,35 @@ const safeMode = (e: ProviderEntry) => {
   return null;
 };
 
+// How a Claude judge is started: no setting source drops the user's settings files with their hooks,
+// CLAUDE.md, plugins and allow rules; no MCP server; no built-in tool, and Paseo's own tools are off too.
+// Flags, since Paseo's provider options take no settingSources and the later --setting-sources wins.
+const CLAUDE_LOCKED = {
+  disallowedTools: ["mcp__paseo"],
+  extraArgs: { "setting-sources": "", "strict-mcp-config": null, tools: "" },
+};
+
+export interface JudgePick {
+  model: string;
+  modeId: string;
+  options?: typeof CLAUDE_LOCKED;
+}
+
 /**
- * The judge's provider, model and mode: a ready built-in provider (Claude, then Codex, then any) that
- * has a read-only mode, its small model, else its default. Null when none has such a mode.
+ * The judge's provider, model and mode: a ready built-in provider (Claude, then Codex, then any), its
+ * small model, else its default. Claude is started without any tool; another provider needs a read-only
+ * mode. Null when none is ready.
  */
-export function pickModel(entries: readonly ProviderEntry[]): { model: string; modeId: string } | null {
+export function pickModel(entries: readonly ProviderEntry[]): JudgePick | null {
   const rank = (p: string) => (PREFERRED.includes(p) ? PREFERRED.indexOf(p) : PREFERRED.length);
-  const ready = entries.filter((e) => e.enabled !== false && e.source !== "custom" && e.status === "ready" && e.models?.some((m) => m.isSelectable !== false) && safeMode(e));
+  const ready = entries.filter((e) => e.enabled !== false && e.source !== "custom" && e.status === "ready" && e.models?.some((m) => m.isSelectable !== false) && (e.provider === "claude" || safeMode(e)));
   ready.sort((a, b) => rank(a.provider) - rank(b.provider));
   const e = ready[0];
   if (!e) return null;
   const models = e.models!.filter((m) => m.isSelectable !== false);
   const m = models.find((x) => SMALL.test(x.id) || SMALL.test(x.label ?? "")) ?? models.find((x) => x.isDefault) ?? models[0];
-  return { model: `${e.provider}/${m.id}`, modeId: safeMode(e)! };
+  const model = `${e.provider}/${m.id}`;
+  // Always Ask, not plan mode: with no tools there is nothing to plan, and plan mode adds its own instructions.
+  if (e.provider === "claude") return { model, modeId: "default", options: CLAUDE_LOCKED };
+  return { model, modeId: safeMode(e)! };
 }

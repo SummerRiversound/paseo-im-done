@@ -87,15 +87,18 @@ test("the most recently chatted-with sessions are read first; the rest are too m
   assert.equal(judged[0].id, "31");
 });
 
+// Claude is held by its launch options (test/run-judge.test.ts), so any of its modes will do.
+const claude = (entries: Parameters<typeof pickModel>[0]) => pickModel(entries)?.model;
+
 test("provider choice: ready Claude first, small model first", () => {
   const plan = [{ id: "auto", colorTier: "moderate" }, { id: "plan", colorTier: "planning" }];
   const models = [{ id: "opus", isDefault: true }, { id: "haiku" }];
-  assert.deepEqual(
-    pickModel([
+  assert.equal(
+    claude([
       { provider: "codex", status: "ready", models: [{ id: "gpt", isDefault: true }], modes: [{ id: "ro", colorTier: "safe" }] },
       { provider: "claude", status: "ready", models, modes: plan },
     ]),
-    { model: "claude/haiku", modeId: "plan" },
+    "claude/haiku",
   );
   const x = { provider: "x", status: "ready", models: [{ id: "big" }, { id: "dflt", isDefault: true }], modes: [{ id: "ask", colorTier: "safe" }] };
   assert.deepEqual(pickModel([{ provider: "claude", status: "error", models, modes: plan }, x]), { model: "x/dflt", modeId: "ask" });
@@ -109,13 +112,13 @@ test("a provider without a read-only mode never judges", () => {
   assert.equal(pickModel([codex]), null);
   // Planning is preferred over ask-for-everything when a provider has both.
   const both = [{ id: "default", colorTier: "safe" }, { id: "plan", colorTier: "planning" }];
-  assert.deepEqual(pickModel([{ ...codex, provider: "claude", modes: both }]), { model: "claude/gpt", modeId: "plan" });
+  assert.deepEqual(pickModel([{ ...codex, modes: both }]), { model: "codex/gpt", modeId: "plan" });
 });
 
 test("a custom provider never judges, whatever it calls its modes", () => {
   const custom = { provider: "mine", source: "custom", status: "ready", models: [{ id: "m", isDefault: true }], modes: [{ id: "yolo", colorTier: "safe" }] };
   assert.equal(pickModel([custom]), null);
-  assert.deepEqual(pickModel([custom, { ...custom, provider: "claude", source: "builtin" }]), { model: "claude/m", modeId: "yolo" });
+  assert.equal(claude([custom, { ...custom, provider: "claude", source: "builtin" }]), "claude/m");
 });
 
 test("a note after the judge's answer does not hide the answer", () => {

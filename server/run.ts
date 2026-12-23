@@ -4,7 +4,6 @@ import { AGENT_ID } from "../shared/ids";
 import { agentStamp, checkPlan, orderSteps, stampBase, stampHasCursor, stampMatches } from "../shared/plan";
 import type { runRpc, Step, StepResult } from "../shared/rpc";
 import { findPaseo, runDelete } from "./cli";
-import { sweepJudges } from "./judge";
 import { type Agent, currentAgentStamp, currentWorkspaceStamp, type Paseo, queueLength } from "./read";
 
 type Input = RpcInput<typeof runRpc>;
@@ -32,9 +31,6 @@ export async function serveRun(input: Input, { paseo }: PluginHandlerContext): P
   validate(input);
   const cli = input.action === "delete" ? await findPaseo() : null;
   if (input.action === "delete" && !cli) throw new Error("The paseo command was not found.");
-  // A judge still reading is a running agent in the workspace: Paseo would warn on the workspace
-  // archive, and its verdicts would come too late anyway.
-  await sweepJudges(paseo, input.workspaceId);
 
   // Re-read every subject and compare stamps; any change means the user confirmed a stale list.
   let changed = false;

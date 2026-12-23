@@ -24,7 +24,7 @@ export async function listAgents(paseo: Paseo, options: AgentListOptions): Promi
   return out.slice(0, MAX);
 }
 
-/** Visible (non-background) sessions of the workspace; a background judge never shows up here. */
+/** Visible (non-background) sessions of the workspace. */
 export const visibleAgents = (paseo: Paseo, workspaceId: string) => listAgents(paseo, { filter: { workspaceId } });
 
 /**
@@ -35,9 +35,6 @@ export const subagentsOf = async (paseo: Paseo, agentId: string, workspaceId: st
   (
     await listAgents(paseo, { includeBackground: true, filter: { labels: { "paseo.parent-agent-id": agentId }, includeBackground: true } })
   ).filter((a) => a.workspaceId === workspaceId);
-
-export const JUDGE_LABEL = "paseo-im-done.role";
-export const isJudge = (a: Agent) => a.labels?.[JUDGE_LABEL] === "judge";
 
 /** Queued message count, or "failed" when the queue could not be read (which blocks). */
 export const queueLength = (paseo: Paseo, id: string): Promise<number | "failed"> =>
@@ -64,6 +61,6 @@ export async function currentAgentStamp(paseo: Paseo, agent: Agent, withCursor: 
 
 /** The workspace's stamp now. */
 export async function currentWorkspaceStamp(paseo: Paseo, ws: Workspace): Promise<string> {
-  const visible = (await visibleAgents(paseo, ws.id)).filter((a) => !isJudge(a));
+  const visible = await visibleAgents(paseo, ws.id);
   return workspaceStamp(ws.pinnedAt, openPr(ws), visible.map((a) => a.id));
 }
