@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cursorStamp, readLastTurn, type TimelineEntry } from "../shared/turn.ts";
+import { cursorStamp, lastSentence, readLastTurn, type TimelineEntry } from "../shared/turn.ts";
 
 const user = (text: string): TimelineEntry => ({ item: { type: "user_message", text } });
 const said = (text: string): TimelineEntry => ({ item: { type: "assistant_message", text } });
@@ -44,4 +44,10 @@ test("the quote is the last sentence without Markdown marks, at most 60 characte
 test('the end cursor becomes "epoch:seq"', () => {
   assert.equal(cursorStamp({ epoch: "e1", seq: 42 }), "e1:42");
   assert.equal(cursorStamp(null), "");
+});
+
+test("the quote skips a closing note in parentheses, such as one a stop hook makes the agent add", () => {
+  assert.equal(lastSentence("Fixed the redirect and all 12 tests pass.\n(한국어 답변이 맞아 다시 쓰지 않습니다.)"), "Fixed the redirect and all 12 tests pass.");
+  // A reply that is nothing but a parenthesis still quotes it.
+  assert.equal(lastSentence("(No changes needed.)"), "(No changes needed.)");
 });

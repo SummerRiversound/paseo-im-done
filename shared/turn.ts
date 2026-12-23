@@ -22,7 +22,9 @@ const tail = (s: string, n: number) => (s.length > n ? s.slice(s.length - n) : s
 /** The last sentence of `text`, plain, cut to `max` characters with an ellipsis. */
 export function lastSentence(text: string, max = 60): string {
   const lines = text.split("\n").map((l) => stripMarks(l)).filter(Boolean);
-  const line = lines[lines.length - 1] ?? "";
+  // A closing note wholly in parentheses (a stop hook can make the agent add one) is not how it ended.
+  const said = lines.filter((l) => !/^\(.*\)$/.test(l.trim()));
+  const line = said[said.length - 1] ?? lines[lines.length - 1] ?? "";
   const sentences = line.split(/(?<=[.!?。？！])\s+/).filter(Boolean);
   const s = sentences[sentences.length - 1] ?? "";
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
