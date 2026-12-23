@@ -81,7 +81,7 @@ export function CheckRow(props: {
   const why = reasonText(t, row.reason);
   const against = check.checked && againstVerdict(row);
   const effects = [...(draft && row.role === "current" ? [t("effectDraft")] : []), ...row.effects.map((e) => effectText(t, e))].filter(Boolean);
-  const lockedOrOff = disabled || check.locked;
+  const lockedOrOff = disabled || check.locked !== null;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -123,7 +123,7 @@ export function CheckRow(props: {
             {t("endsWith", { quote: stripMarks(row.quote) })}
           </Line>
         ) : null}
-        {check.locked ? <Line theme={theme}>{t("rowGoesWith")}</Line> : null}
+        {check.locked ? <Line theme={theme}>{t(check.locked === "workspace" ? "rowGoesWith" : "rowGoesWithSession")}</Line> : null}
         {effects.map((e) => (
           <Line key={e} theme={theme}>
             {e}

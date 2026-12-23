@@ -20,6 +20,9 @@ export const Warning = z.object({
 });
 export type Warning = z.infer<typeof Warning>;
 
+// The workspace's stamp names every session in it, about 65 characters each.
+const Stamp = z.string().max(20_000);
+
 export const Row = z.object({
   key: z.string(), // "agent:<id>" | "workspace:<id>"
   kind: z.enum(["agent", "workspace"]),
@@ -34,7 +37,7 @@ export const Row = z.object({
   reason: Reason.optional(),
   quote: z.string().max(80).optional(),
   effects: z.array(Reason),
-  stamp: z.string().max(400),
+  stamp: Stamp,
 });
 export type Row = z.infer<typeof Row>;
 
@@ -65,7 +68,7 @@ export const Step = z.object({
   kind: z.enum(["agent", "workspace", "project"]),
   id: z.string().min(1),
   role: z.enum(["current", "subagent", "sibling", "workspace", "project"]),
-  stamp: z.string().max(400),
+  stamp: Stamp,
 });
 export type Step = z.infer<typeof Step>;
 

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 
 export const OPEN_ACTION = "open";
 export const CLOSE_ACTION = "close";
@@ -24,9 +25,20 @@ function set(agentId: string, value: Opening | undefined) {
   listeners.forEach((l) => l());
 }
 
+// Set by the client entry: its context reaches a composer without a hook, so the folded card does not
+// render on every keystroke.
+let focusPrompt: (agentId: string) => void = () => {};
+export const onUserFold = (focus: (agentId: string) => void) => void (focusPrompt = focus);
+
+/** The user folded the card: on web the cursor goes back to the prompt (on a phone that would open the keyboard). */
+export function closePanel(agentId: string) {
+  set(agentId, undefined);
+  if (Platform.OS === "web") focusPrompt(agentId);
+}
 /** Chip (`byKeys` false), shortcut or Command Center (`byKeys` true): unfold, or fold if already open. */
-export const togglePanel = (agentId: string, byKeys = false) => set(agentId, unfolded.has(agentId) ? undefined : { seq: ++seq, byKeys });
-export const closePanel = (agentId: string) => set(agentId, undefined);
+export const togglePanel = (agentId: string, byKeys = false) => (unfolded.has(agentId) ? closePanel(agentId) : set(agentId, { seq: ++seq, byKeys }));
+/** Archived sessions: folded for when they come back. No focus, which would open their tab again. */
+export const foldPanels = (agentIds: readonly string[]) => agentIds.forEach((id) => set(id, undefined));
 
 /** `seq` 0 while folded. */
 export function usePanel(agentId: string): Opening {

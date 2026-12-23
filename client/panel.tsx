@@ -1,4 +1,4 @@
-import type { PluginTheme } from "@getpaseo/plugin";
+import type { PluginTheme, SubscriptionEvent } from "@getpaseo/plugin";
 import {
   type PluginHostProps,
   useActionHandler,
@@ -16,7 +16,7 @@ import { effectiveChecks, needsConfirm } from "../shared/plan";
 import { type Reason, type Row, runRpc, scanSubscription, type Step, type StepResult } from "../shared/rpc";
 import { type T, useT } from "./messages";
 import { DeleteStep } from "./delete-step";
-import { CLOSE_ACTION, OPEN_ACTION, PANEL_SCOPE } from "./panel-state";
+import { CLOSE_ACTION, foldPanels, OPEN_ACTION, PANEL_SCOPE } from "./panel-state";
 import { reasonText } from "./reason-text";
 import { CheckRow, ResultRow } from "./rows";
 import { isMacWeb } from "./web";
@@ -34,6 +34,7 @@ export interface PanelProps {
   onClose(): void;
 }
 
+type ScanEvent = SubscriptionEvent<typeof scanSubscription>;
 type Phase = "ready" | "armed" | "running" | "result";
 
 const ARM_MS = 3000;
@@ -86,8 +87,10 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   // The delete step replaces the checklist until Back, a run, or a rescan.
   const [deleting, setDeleting] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
-  // Once a run starts, later scan events are ignored: the list the user confirmed stays on screen.
+  // Once a run starts, a later list is ignored: the one the user confirmed stays on screen.
   const frozen = useRef(false);
+  // What the scan sent during a run, applied when it ends: a run that failed leaves the list in use.
+  const held = useRef<ScanEvent[] | null>(null);
   const listedAt = useRef(0);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armedAt = useRef(0);
@@ -95,25 +98,28 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   const retries = useRef(0);
   useEffect(() => () => void (armTimer.current && clearTimeout(armTimer.current)), []);
 
+  const onScan = (e: ScanEvent) => {
+    if (held.current) {
+      held.current.push(e);
+    } else if (e.type === "list") {
+      if (frozen.current) return;
+      retries.current = 0;
+      listedAt.current = Date.now();
+      setRows(e.rows);
+      setOverrides(new Map());
+      setCanDelete(e.canDelete);
+    } else if (e.type === "row") {
+      // A verdict may just have changed a check: a press right now was aimed at the old list, and a
+      // confirm armed for the old checks no longer says what the next press would run.
+      listedAt.current = Date.now();
+      disarm();
+      setRows((rs) => rs && rs.map((r) => (r.key === e.row.key ? e.row : r)));
+    }
+  };
   const scan = useSubscription(
     scanSubscription,
     { agentId, workspaceId, target: "workspace", timeZone: timeZone.slice(0, 64), locale: locale.slice(0, 16), nonce },
-    (e) => {
-      if (frozen.current) return;
-      if (e.type === "list") {
-        retries.current = 0;
-        listedAt.current = Date.now();
-        setRows(e.rows);
-        setOverrides(new Map());
-        setCanDelete(e.canDelete);
-      } else if (e.type === "row") {
-        // A verdict may just have changed a check: a press right now was aimed at the old list, and a
-        // confirm armed for the old checks no longer says what the next press would run.
-        listedAt.current = Date.now();
-        disarm();
-        setRows((rs) => rs && rs.map((r) => (r.key === e.row.key ? e.row : r)));
-      }
-    },
+    onScan,
   );
 
   const lost = !frozen.current && (scan.status === "error" || scan.status === "closed");
@@ -191,10 +197,13 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     setOverrides((m) => new Map(m).set(key, !checks.get(key)?.checked));
   };
 
-  const start = async (steps: Step[], action: "archive" | "delete" = "archive") => {
+  /** Runs the checked rows that are not locked; the locked ones go with them. */
+  const start = async (going: readonly Row[], action: "archive" | "delete" = "archive", isStep: (r: Row) => boolean = () => true) => {
+    const steps = going.filter(isStep).map(toStep);
     const show = toast; // kept: the card may unmount when this session or its workspace goes
     const listed = rows ?? [];
     frozen.current = true;
+    held.current = [];
     setPhase("running");
     setLastSteps(steps);
     setLastAction(action);
@@ -212,6 +221,10 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       }
       setResults((prev) => [...prev.filter((p) => !out.results.some((r) => r.key === p.key)), ...out.results]);
       setPhase("result");
+      if (action === "archive" && out.outcome === "done") {
+        const wsGone = steps.some((x) => x.kind === "workspace");
+        foldPanels([...(wsGone ? [agentId] : []), ...going.filter((r) => r.kind === "agent").map((r) => r.id)]);
+      }
       const s = summary(t, listed, out.results);
       if (s.partial) show.show(s.partial, { variant: "warning" });
       else if (s.text) show.show(t(action === "delete" ? "toastDeleted" : "toastArchived", { summary: s.text }), { variant: "success" });
@@ -219,6 +232,10 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       frozen.current = false;
       setPhase(results.length ? "result" : "ready");
       show.error(t("runFailed", { error: firstLine(e instanceof Error ? e.message : String(e)) }));
+    } finally {
+      const events = held.current ?? [];
+      held.current = null;
+      events.forEach(onScan);
     }
   };
 
@@ -232,18 +249,14 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     }
     if (confirm && Date.now() - armedAt.current < CONFIRM_GAP_MS) return;
     if (armTimer.current) clearTimeout(armTimer.current);
-    void start(checked.map(toStep));
+    void start(checked, "archive", (r) => !checks.get(r.key)?.locked);
   };
 
-  // After the workspace stopped on a warning: the sessions the user checked themselves, without the
+  // After the workspace was not archived: the sessions the user checked themselves, without the
   // workspace lock (which had checked every session, blocked ones too). Same two-press rules.
-  const sessionsOnly = (() => {
-    if (!rows) return [];
-    const ws = rows.find((r) => r.kind === "workspace");
-    const own = effectiveChecks(rows, ws ? new Map(overrides).set(ws.key, false) : overrides);
-    const done = new Set(results.map((r) => r.key));
-    return rows.filter((r) => r.kind === "agent" && own.get(r.key)?.checked && !done.has(r.key));
-  })();
+  const wsRow = rows?.find((r) => r.kind === "workspace");
+  const ownChecks = effectiveChecks(rows ?? [], wsRow ? new Map(overrides).set(wsRow.key, false) : overrides);
+  const sessionsOnly = (rows ?? []).filter((r) => r.kind === "agent" && ownChecks.get(r.key)?.checked);
   const sessionsConfirm = needsConfirm(sessionsOnly, draft);
   const pressSessionsOnly = () => {
     if (liveWhy || phase === "running" || sessionsOnly.length === 0) return;
@@ -256,7 +269,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     if (sessionsConfirm && Date.now() - armedAt.current < CONFIRM_GAP_MS) return;
     if (armTimer.current) clearTimeout(armTimer.current);
     setSessionsArmed(false);
-    void start(sessionsOnly.map(toStep));
+    void start(sessionsOnly, "archive", (r) => !ownChecks.get(r.key)?.locked);
   };
 
   const header = (
@@ -350,7 +363,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
         // Work in flight in this session: only matters when this session is picked (the step checks).
         currentWhy={sessionWhy}
         onBack={() => setDeleting(false)}
-        onRun={(picked) => void start(picked.map(toStep), "delete")}
+        onRun={(picked) => void start(picked, "delete")}
       />
     );
   } else {
@@ -407,7 +420,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
           const result = resultOf.get(row.key);
           if (result) {
             const action =
-              result.status === "blocked" && wsInLast && phase === "result" && sessionsOnly.length > 0 ? (
+              (result.status === "blocked" || result.status === "failed") && wsInLast && phase === "result" && sessionsOnly.length > 0 ? (
                 <View>
                   {textButton(
                     sessionsArmed && sessionsConfirm ? confirmLabel(t, sessionsConfirm) : t("sessionsOnly"),
@@ -425,7 +438,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
               theme={theme}
               t={t}
               row={row}
-              check={(!afterDelete && checks.get(row.key)) || { checked: false, locked: false }}
+              check={(!afterDelete && checks.get(row.key)) || { checked: false, locked: null }}
               disabled={busy}
               draft={draft}
               first={i === 0}

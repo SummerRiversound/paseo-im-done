@@ -1,12 +1,13 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { messages } from "./client/messages";
-import { CLOSE_ACTION, OPEN_ACTION, PANEL_SCOPE } from "./client/panel-state";
+import { CLOSE_ACTION, onUserFold, OPEN_ACTION, PANEL_SCOPE } from "./client/panel-state";
 import { PrefsSettings } from "./client/settings";
 import { DoneCard, DonePill } from "./client/surfaces";
 
 const ICON = "CheckCheck";
 
 export default function contribute(client: PluginClientContext) {
+  onUserFold((agentId) => void client.composers({ agentId })[0]?.focus().catch(() => {}));
   const stops = [
     client.addComposerPillItem({ id: "done", title: messages.message("title"), Component: DonePill }),
     client.addChatFooterItem({ id: "done-card", Component: DoneCard }),

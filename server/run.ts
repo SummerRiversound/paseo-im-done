@@ -1,10 +1,10 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { AGENT_ID } from "../shared/ids";
-import { agentStamp, checkPlan, orderSteps, stampBase, stampHasCursor, stampMatches } from "../shared/plan";
+import { AGENT_ID } from "../shared/ids.ts";
+import { agentStamp, checkPlan, orderSteps, stampBase, stampHasCursor, stampMatches } from "../shared/plan.ts";
 import type { runRpc, Step, StepResult } from "../shared/rpc";
-import { findPaseo, runDelete } from "./cli";
-import { type Agent, currentAgentStamp, currentWorkspaceStamp, type Paseo, queueLength } from "./read";
+import { findPaseo, runDelete } from "./cli.ts";
+import { type Agent, currentAgentStamp, currentWorkspaceStamp, type Paseo, queueLength } from "./read.ts";
 
 type Input = RpcInput<typeof runRpc>;
 type Output = RpcOutput<typeof runRpc>;
@@ -23,54 +23,44 @@ function validate(input: Input) {
 }
 
 /**
- * Archives (or deletes) the checked sessions and workspace, after checking that nothing a decision
- * used has changed since the scan. Archive order: workspace, subagents, siblings, this session.
- * Delete: the same without the workspace, through the paseo CLI, and never a running session.
+ * Archives (or deletes) what the user checked, after checking that nothing a decision used has changed
+ * since the scan. The workspace is one request: Paseo archives its sessions with it, and a session step
+ * after it would reach agents of a workspace that is already gone. Sessions go subagents first, this
+ * session last. Delete runs through the paseo CLI, and never on a running session.
  */
 export async function serveRun(input: Input, { paseo }: PluginHandlerContext): Promise<Output> {
   validate(input);
   const cli = input.action === "delete" ? await findPaseo() : null;
   if (input.action === "delete" && !cli) throw new Error("The paseo command was not found.");
 
-  // Re-read every subject and compare stamps; any change means the user confirmed a stale list.
-  let changed = false;
-  for (const s of input.steps) {
-    if (s.kind === "workspace") {
-      const ws = await paseo.workspaces.ref(s.id).refresh();
-      if (!ws || ws.archivingAt || (await currentWorkspaceStamp(paseo, ws)) !== s.stamp) changed = true;
-      continue;
-    }
-    const found = await paseo.agents.ref(s.id).refresh();
-    if (!found) {
-      changed = true;
-      continue;
-    }
-    if (found.agent.workspaceId !== input.workspaceId) throw new Error("A session step names a session of another workspace.");
-    // `paseo delete` interrupts a running turn first and drops queued prompts and background work:
-    // a session with work in flight is never deleted from here.
-    if (input.action === "delete" && (await inFlight(paseo, found.agent))) changed = true;
-    if (!stampMatches(s.role, await currentAgentStamp(paseo, found.agent, stampHasCursor(s.stamp)), s.stamp)) changed = true;
-  }
-  if (changed) {
+  // Any change means the user confirmed a stale list.
+  const changed = await Promise.all(input.steps.map((s) => hasChanged(paseo, input, s)));
+  if (changed.includes(true)) {
     console.log(`[im-done] run ${input.workspaceId}: changed since the scan`);
     return { outcome: "changed", results: [] };
   }
 
   const results: StepResult[] = [];
-  if (cli) {
-    for (const s of orderSteps("delete", input.steps)) results.push(await deleteAgent(paseo, cli, s));
-    return log(input, { outcome: results.some((r) => r.status === "failed" || r.status === "changed") ? "partial" : "done", results });
+  for (const s of orderSteps(input.action, input.steps)) {
+    results.push(cli ? await deleteAgent(paseo, cli, s) : s.kind === "workspace" ? await archiveWorkspace(paseo, s) : await archiveAgent(paseo, s));
   }
-  for (const s of orderSteps("archive", input.steps)) {
-    if (s.kind === "workspace") {
-      const r = await archiveWorkspace(paseo, s);
-      results.push(r);
-      if (r.status === "blocked") return log(input, { outcome: "blocked", results });
-      continue;
-    }
-    results.push(await archiveAgent(paseo, s));
+  const has = (...statuses: StepResult["status"][]) => results.some((r) => statuses.includes(r.status));
+  return log(input, { outcome: has("blocked") ? "blocked" : has("failed", "changed") ? "partial" : "done", results });
+}
+
+/** Whether the step's subject differs from what the user saw. */
+async function hasChanged(paseo: Paseo, input: Input, s: Step): Promise<boolean> {
+  if (s.kind === "workspace") {
+    const ws = await paseo.workspaces.ref(s.id).refresh();
+    return !ws || !!ws.archivingAt || (await currentWorkspaceStamp(paseo, ws)) !== s.stamp;
   }
-  return log(input, { outcome: results.some((r) => r.status === "failed" || r.status === "changed") ? "partial" : "done", results });
+  const found = await paseo.agents.ref(s.id).refresh();
+  if (!found) return true;
+  if (found.agent.workspaceId !== input.workspaceId) throw new Error("A session step names a session of another workspace.");
+  // `paseo delete` interrupts a running turn first and drops queued prompts and background work:
+  // a session with work in flight is never deleted from here.
+  if (input.action === "delete" && (await inFlight(paseo, found.agent))) return true;
+  return !stampMatches(s.role, await currentAgentStamp(paseo, found.agent, stampHasCursor(s.stamp)), s.stamp);
 }
 
 async function archiveWorkspace(paseo: PluginHandlerContext["paseo"], s: Step): Promise<StepResult> {
@@ -99,7 +89,7 @@ async function archiveAgent(paseo: PluginHandlerContext["paseo"], s: Step): Prom
   try {
     const ref = paseo.agents.ref(s.id);
     const found = await ref.refresh();
-    // Archiving the workspace or the parent may already have taken it.
+    // Archiving its parent may already have taken it.
     if (!found || found.agent.archivedAt) return { key: s.key, status: "already" };
     // Earlier steps take time: a session messaged since the stamp check is left running.
     if (!stampMatches(s.role, agentStamp(found.agent), stampBase(s.stamp))) return { key: s.key, status: "changed" };

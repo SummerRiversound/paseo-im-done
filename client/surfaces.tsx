@@ -3,10 +3,8 @@ import {
   type PluginComposerPillItemProps,
   useActionHandler,
   useAgent,
-  useComposers,
 } from "@getpaseo/plugin/client";
 import { ComposerPill } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef } from "react";
 import { useT } from "./messages";
 import { DonePanel } from "./panel";
 import { closePanel, OPEN_ACTION, togglePanel, usePanel } from "./panel-state";
@@ -28,13 +26,6 @@ export function DonePill({ agentId }: PluginComposerPillItemProps) {
 export function DoneCard({ agentId, theme, layout }: PluginChatFooterItemProps) {
   const { seq: open, byKeys } = usePanel(agentId);
   const workspaceId = useAgent(agentId, (a) => a.workspaceId);
-  const [composer] = useComposers({ agentId });
-  // Every fold (chip, shortcut, Escape, close) goes through the panel state: the cursor goes back to the prompt.
-  const wasOpen = useRef(open > 0);
-  useEffect(() => {
-    if (wasOpen.current && open === 0) composer?.focus().catch(() => {});
-    wasOpen.current = open > 0;
-  }, [open]);
   if (open === 0 || !workspaceId) return null;
   return (
     <DonePanel

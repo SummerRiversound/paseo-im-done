@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { execCommand } from "@getpaseo/plugin/server";
-import { cliCandidates, cliError, deleteArgs } from "../shared/cli-args";
+import { cliCandidates, cliError, deleteArgs } from "../shared/cli-args.ts";
 import type { Step, StepResult } from "../shared/rpc";
 
 const MISS_MS = 60_000;

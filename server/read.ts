@@ -1,40 +1,32 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { openPr } from "../shared/rules";
-import { agentStamp, workspaceStamp } from "../shared/plan";
-import { cursorStamp, readLastTurn } from "../shared/turn";
+import { openPr } from "../shared/rules.ts";
+import { agentStamp, workspaceStamp } from "../shared/plan.ts";
+import { cursorStamp, readLastTurn } from "../shared/turn.ts";
 
 export type Paseo = PluginHandlerContext["paseo"];
-type AgentListOptions = NonNullable<Parameters<Paseo["agents"]["list"]>[0]>;
 export type Agent = Awaited<ReturnType<Paseo["agents"]["list"]>>["entries"][number]["agent"];
 export type Workspace = NonNullable<Awaited<ReturnType<ReturnType<Paseo["workspaces"]["ref"]>["refresh"]>>>;
 
 const PAGE = 100;
 const MAX = 200;
 
-/** Every agent matching `options`, page by page, at most 200. */
-export async function listAgents(paseo: Paseo, options: AgentListOptions): Promise<Agent[]> {
+/** The workspace's live agents, background ones included, newest first, at most 200. */
+export async function workspaceAgents(paseo: Paseo, workspaceId: string): Promise<Agent[]> {
   const out: Agent[] = [];
   let cursor: string | undefined;
   while (out.length < MAX) {
-    const page = await paseo.agents.list({ ...options, page: { limit: PAGE, ...(cursor ? { cursor } : {}) } });
+    const page = await paseo.agents.list({
+      includeBackground: true,
+      filter: { workspaceId, includeBackground: true },
+      sort: [{ key: "created_at", direction: "desc" }],
+      page: { limit: PAGE, ...(cursor ? { cursor } : {}) },
+    });
     out.push(...page.entries.map((e) => e.agent));
     if (!page.pageInfo.hasMore || !page.pageInfo.nextCursor) break;
     cursor = page.pageInfo.nextCursor;
   }
   return out.slice(0, MAX);
 }
-
-/** Visible (non-background) sessions of the workspace. */
-export const visibleAgents = (paseo: Paseo, workspaceId: string) => listAgents(paseo, { filter: { workspaceId } });
-
-/**
- * This session's subagents in this workspace, background ones included. A subagent created in
- * another worktree lives in another workspace: it is not shown, since a run may not reach it.
- */
-export const subagentsOf = async (paseo: Paseo, agentId: string, workspaceId: string) =>
-  (
-    await listAgents(paseo, { includeBackground: true, filter: { labels: { "paseo.parent-agent-id": agentId }, includeBackground: true } })
-  ).filter((a) => a.workspaceId === workspaceId);
 
 /** Queued message count, or "failed" when the queue could not be read (which blocks). */
 export const queueLength = (paseo: Paseo, id: string): Promise<number | "failed"> =>
@@ -61,6 +53,5 @@ export async function currentAgentStamp(paseo: Paseo, agent: Agent, withCursor: 
 
 /** The workspace's stamp now. */
 export async function currentWorkspaceStamp(paseo: Paseo, ws: Workspace): Promise<string> {
-  const visible = await visibleAgents(paseo, ws.id);
-  return workspaceStamp(ws.pinnedAt, openPr(ws), visible.map((a) => a.id));
+  return workspaceStamp(ws.pinnedAt, openPr(ws), await workspaceAgents(paseo, ws.id));
 }
