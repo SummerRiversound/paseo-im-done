@@ -230,6 +230,19 @@ export function needsConfirm(checked: readonly Row[], draft: boolean, working = 
   return null;
 }
 
+/**
+ * Whether pressing the button does the same before and after a row changed: the same rows checked and
+ * the same confirm asked for. Then a verdict landing between two presses need not undo the first.
+ */
+export function sameRun(before: readonly Row[], after: readonly Row[], overrides: ReadonlyMap<string, boolean>): boolean {
+  const run = (rows: readonly Row[]) => {
+    const checks = effectiveChecks(rows, overrides);
+    const checked = rows.filter((r) => checks.get(r.key)?.checked);
+    return JSON.stringify([checked.map((r) => r.key), needsConfirm(checked, false)]);
+  };
+  return run(before) === run(after);
+}
+
 // Blocks that mean work is still in flight (a turn, a permission, queued messages, background work):
 // a delete would destroy it, so such a session cannot be picked at all.
 const IN_FLIGHT = new Set(["running", "permission", "queued", "background"]);

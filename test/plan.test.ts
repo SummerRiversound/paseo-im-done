@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Row, runRpc, scanSubscription } from "../shared/rpc.ts";
-import { agentStamp, checkPlan, placeSessions, deleteDefaults, deleteHold, needsReading, visibleRows, ALL_SHOWN, stampBase, stampHasCursor, stampMatches, effectiveChecks, needsConfirm, orderSteps, type SessionInput, sessionRow, workspaceRow, workspaceStamp } from "../shared/plan.ts";
+import { agentStamp, sameRun, checkPlan, placeSessions, deleteDefaults, deleteHold, needsReading, visibleRows, ALL_SHOWN, stampBase, stampHasCursor, stampMatches, effectiveChecks, needsConfirm, orderSteps, type SessionInput, sessionRow, workspaceRow, workspaceStamp } from "../shared/plan.ts";
 
 const agent = (id: string, over: Partial<SessionInput["agent"]> = {}): SessionInput["agent"] => ({
   id,
@@ -333,4 +333,19 @@ test("a workspace with more sessions than were listed is never pre-checked, and 
   assert.doesNotThrow(() => scanSubscription.event.parse({ type: "list", rows: [...rows, w], canDelete: true }));
   const all = rows.map((r) => ({ key: r.key, kind: r.kind, id: r.id, role: r.role, stamp: r.stamp }));
   assert.doesNotThrow(() => runRpc.input.parse({ action: "archive", agentId: "11111111-1111-4111-8111-111111111111", workspaceId: "wks_1", steps: all }));
+});
+
+test("a verdict that arrives between two presses keeps the confirm only when the run stays the same", () => {
+  const reading = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", reading: true });
+  const notDone = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "waiting_user", reason: { code: "ai" } } });
+  const w = workspaceRow({ ws, sessionRows: [reading], prOpen: null, sessions: seen(["cur"]) });
+  const wsPicked = new Map([[w.key, true]]);
+  // The user checked the workspace: it takes the session along whatever the verdict says.
+  assert.equal(sameRun([reading, w], [notDone, w], wsPicked), true);
+  // This session alone: the verdict now asks for a second press that was not asked for before.
+  assert.equal(sameRun([reading, w], [notDone, w], new Map()), false);
+  // A sibling found done is checked by it: the run grows.
+  const sib = sessionRow({ agent: agent("a"), role: "sibling", block: null, cursor: "e:1", reading: true });
+  const sibDone = sibling("a", { verdict: "done", reason: { code: "ai" } });
+  assert.equal(sameRun([notDone, sib], [notDone, sibDone], new Map()), false);
 });

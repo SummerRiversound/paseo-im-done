@@ -12,7 +12,7 @@ import {
 import { Icon, Shortcut, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
-import { effectiveChecks, needsConfirm } from "../shared/plan";
+import { effectiveChecks, needsConfirm, sameRun } from "../shared/plan";
 import { type Reason, type Row, runRpc, scanSubscription, type Step, type StepResult } from "../shared/rpc";
 import { type T, useT } from "./messages";
 import { DeleteStep } from "./delete-step";
@@ -110,10 +110,13 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       setOverrides(new Map());
       setCanDelete(e.canDelete);
     } else if (e.type === "row") {
-      // A verdict may just have changed a check: a press right now was aimed at the old list, and a
-      // confirm armed for the old checks no longer says what the next press would run.
-      listedAt.current = Date.now();
-      disarm();
+      const next = (rows ?? []).map((r) => (r.key === e.row.key ? e.row : r));
+      // A verdict that changes what the button would do: a press right now was aimed at the old list,
+      // and a confirm armed for the old checks no longer says what the next press would run.
+      if (!sameRun(rows ?? [], next, overrides)) {
+        listedAt.current = Date.now();
+        disarm();
+      }
       setRows((rs) => rs && rs.map((r) => (r.key === e.row.key ? e.row : r)));
     } else {
       retries.current = 0;
