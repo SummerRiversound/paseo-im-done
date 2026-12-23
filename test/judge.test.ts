@@ -135,3 +135,9 @@ test("a note after the judge's answer does not hide the answer", () => {
   assert.equal(readTurnVerdicts(["Sure.", "Done."], [A]), null);
   assert.equal(readTurnVerdicts([], [A]), null);
 });
+
+test("Korean reasons are asked for in the tone the card uses, other languages are left alone", () => {
+  const item = { id: A, title: "t", user: "u", assistant: "a", lastUserMessageAt: null };
+  assert.match(judgePrompt([item], "ko-KR"), /해요체/);
+  assert.doesNotMatch(judgePrompt([item], "en"), /해요체/);
+});
