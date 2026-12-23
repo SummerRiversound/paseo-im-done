@@ -2,7 +2,7 @@ im done te muestra cuáles de tus sesiones de Paseo están terminadas de verdad 
 
 ## Cómo funciona
 
-Abre la tarjeta con la etiqueta «im done» que está sobre el campo de mensaje, con ⌘⇧. en macOS (Ctrl+Shift+. en Windows y Linux) o con «Abrir im done» en el Centro de comandos. Se despliega al final del chat. En el navegador y en la app de escritorio, al abrirla con el teclado o desde el Centro de comandos el foco queda en Archivar, así que Enter lo pulsa. Escape pliega la tarjeta cuando no estás escribiendo en un campo de texto.
+Abre la tarjeta con la etiqueta «im done» que está sobre el campo de mensaje, con ⌘⇧. en macOS (Ctrl+Shift+. en Windows y Linux) o con «Abrir im done» en el Centro de comandos. Se despliega al final del chat. En el navegador y en la app de escritorio, al abrirla con el teclado o desde el Centro de comandos el foco queda en Archivar, así que Enter lo pulsa. Escape pliega la tarjeta y conserva el texto que hayas escrito.
 
 La tarjeta aplica primero unas reglas fijas y después pregunta a la IA por esta sesión y por las otras sesiones que las superan. Los subagentes no se leen.
 
@@ -13,7 +13,7 @@ La tarjeta aplica primero unas reglas fijas y después pregunta a la IA por esta
 
 ### Archivar
 
-Una pulsación archiva lo marcado. Hace falta una segunda pulsación en menos de 5 segundos cuando se incluye el espacio de trabajo, cuando algo marcado sigue trabajando o no se dio por terminado, o cuando el campo de mensaje de esta sesión tiene texto sin enviar. El botón dice cuál es el caso. Archivar una sesión que sigue trabajando detiene su turno actual. Si algo marcado cambió después de leer la lista, no se archiva nada y la lista se vuelve a leer.
+Una pulsación archiva lo marcado. Hace falta una segunda pulsación en menos de 5 segundos cuando se incluye el espacio de trabajo, cuando algo marcado sigue trabajando o no se dio por terminado, o cuando el campo de mensaje de esta sesión tiene texto sin enviar. El botón dice cuál es el caso. Mientras la IA aún lee esta sesión, basta una pulsación para archivarla. Archivar una sesión que sigue trabajando detiene su turno actual. Si algo marcado cambió después de leer la lista, no se archiva nada y la lista se vuelve a leer.
 
 Archivar el espacio de trabajo archiva todas sus sesiones y cierra sus terminales. Paseo elimina la carpeta de un worktree que él creó y conserva la rama; cualquier otra carpeta se conserva. La fila del espacio de trabajo dice cuál es el caso y enumera las terminales abiertas, los cambios no confirmados y los commits sin enviar.
 
@@ -42,7 +42,7 @@ Ajustes > Plugins > im done:
 
 Al abrir la tarjeta se inicia un agente en segundo plano si hay alguna sesión que leer. De cada sesión recibe el título, el final de tu último mensaje (hasta 400 caracteres) y el final del texto del asistente posterior (hasta 1500 caracteres), sin la salida de las herramientas. Ese texto va al proveedor que ejecuta el agente. im done no envía nada a ningún otro sitio ni escribe el contenido de las sesiones en su registro.
 
-- Proveedor: Claude cuando está listo; si no, otro proveedor integrado que esté listo y tenga un modo de solo lectura. No se usan los proveedores añadidos a mano. Se usa el modelo pequeño del proveedor si lo tiene; si no, su modelo predeterminado. Esto consume tu cuenta en ese proveedor.
+- Proveedor: Claude cuando está listo; si no, otro proveedor integrado que esté listo y tenga un modo de solo lectura. Codex no tiene hoy ese modo, así que no se usa, ni tampoco los proveedores añadidos a mano. Se usa el modelo pequeño del proveedor si lo tiene; si no, su modelo predeterminado. Esto consume tu cuenta en ese proveedor.
 - Claude se ejecuta sin ninguna herramienta, sin servidores MCP y sin tus archivos de ajustes, así que no carga tus hooks, tus plugins ni CLAUDE.md.
 - Otro proveedor se ejecuta en su modo de solo lectura y se le deniega cualquier permiso que pida. Aun así, puede que lea archivos del equipo sin preguntar.
 - El agente se ejecuta en su propio espacio de trabajo en segundo plano sobre una carpeta vacía dentro de la carpeta principal de Paseo. Ese espacio de trabajo se archiva cuando llega la respuesta, cuando pliegas la tarjeta o tras 60 segundos sin respuesta.

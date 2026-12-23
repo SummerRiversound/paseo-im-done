@@ -2,7 +2,7 @@ im done zeigt dir, welche deiner Paseo-Sitzungen wirklich fertig sind, und archi
 
 ## So funktioniert es
 
-Öffne die Karte über den Chip „im done“ über der Eingabe, mit ⌘⇧. unter macOS (Ctrl+Shift+. unter Windows und Linux) oder mit „im done öffnen“ im Command Center. Sie klappt am Ende des Chats auf. Im Browser und in der Desktop-App liegt der Fokus auf „Archivieren“, wenn du sie per Tastatur oder über das Command Center öffnest, sodass Enter die Schaltfläche drückt. Escape klappt die Karte zu, wenn du gerade nicht in einem Textfeld tippst.
+Öffne die Karte über den Chip „im done“ über der Eingabe, mit ⌘⇧. unter macOS (Ctrl+Shift+. unter Windows und Linux) oder mit „im done öffnen“ im Command Center. Sie klappt am Ende des Chats auf. Im Browser und in der Desktop-App liegt der Fokus auf „Archivieren“, wenn du sie per Tastatur oder über das Command Center öffnest, sodass Enter die Schaltfläche drückt. Escape klappt die Karte zu, dein getippter Text bleibt stehen.
 
 Die Karte wendet zuerst feste Regeln an und fragt dann die KI zu dieser Sitzung und den anderen Sitzungen, die die Regeln passieren. Subagenten werden nicht gelesen.
 
@@ -13,7 +13,7 @@ Die Karte wendet zuerst feste Regeln an und fragt dann die KI zu dieser Sitzung 
 
 ### Archivieren
 
-Ein Druck archiviert alles Angehakte. Ein zweiter Druck innerhalb von 5 Sekunden ist nötig, wenn der Workspace dabei ist, wenn etwas Angehaktes noch arbeitet oder nicht als fertig erkannt wurde oder wenn in der Eingabe dieser Sitzung nicht gesendeter Text steht. Die Schaltfläche sagt, welcher Fall vorliegt. Wird eine Sitzung archiviert, die noch arbeitet, stoppt ihr aktueller Durchlauf. Hat sich etwas Angehaktes geändert, nachdem die Liste gelesen wurde, wird nichts archiviert und die Liste neu gelesen.
+Ein Druck archiviert alles Angehakte. Ein zweiter Druck innerhalb von 5 Sekunden ist nötig, wenn der Workspace dabei ist, wenn etwas Angehaktes noch arbeitet oder nicht als fertig erkannt wurde oder wenn in der Eingabe dieser Sitzung nicht gesendeter Text steht. Die Schaltfläche sagt, welcher Fall vorliegt. Solange die KI diese Sitzung noch liest, genügt ein Druck zum Archivieren. Wird eine Sitzung archiviert, die noch arbeitet, stoppt ihr aktueller Durchlauf. Hat sich etwas Angehaktes geändert, nachdem die Liste gelesen wurde, wird nichts archiviert und die Liste neu gelesen.
 
 Wird der Workspace archiviert, werden alle Sitzungen darin archiviert und seine Terminals geschlossen. Den Ordner eines von Paseo erstellten Worktrees entfernt Paseo, der Branch bleibt; jeder andere Ordner bleibt. Die Workspace-Zeile sagt, was zutrifft, und nennt offene Terminals, nicht committete Änderungen und nicht gepushte Commits.
 
@@ -42,7 +42,7 @@ Einstellungen > Plugins > im done:
 
 Beim Öffnen der Karte startet ein Hintergrundagent, wenn es eine Sitzung zu lesen gibt. Er erhält je Sitzung den Titel, das Ende deiner letzten Nachricht (bis zu 400 Zeichen) und das Ende des Assistententexts danach (bis zu 1.500 Zeichen), ohne Werkzeugausgaben. Dieser Text geht an den Anbieter, der den Agenten ausführt. im done sendet nichts anderswohin und schreibt keine Sitzungsinhalte in sein Log.
 
-- Anbieter: Claude, wenn er bereit ist, sonst ein anderer bereiter eingebauter Anbieter mit Nur-Lese-Modus. Von Hand hinzugefügte Anbieter werden nicht verwendet. Hat der Anbieter ein kleines Modell, wird es genutzt, sonst sein Standardmodell. Das läuft über dein Konto bei diesem Anbieter.
+- Anbieter: Claude, wenn er bereit ist, sonst ein anderer bereiter eingebauter Anbieter mit Nur-Lese-Modus. Codex hat derzeit keinen solchen Modus und wird deshalb nicht verwendet, ebenso wenig von Hand hinzugefügte Anbieter. Hat der Anbieter ein kleines Modell, wird es genutzt, sonst sein Standardmodell. Das läuft über dein Konto bei diesem Anbieter.
 - Claude läuft ohne jedes Werkzeug, ohne MCP-Server und ohne deine Einstellungsdateien, deine Hooks, Plugins und CLAUDE.md werden also nicht geladen.
 - Ein anderer Anbieter läuft in seinem Nur-Lese-Modus, und jede Berechtigung, die er anfragt, wird abgelehnt. Er kann trotzdem in der Lage sein, ohne Rückfrage Dateien auf dem Rechner zu lesen.
 - Der Agent läuft in einem eigenen Hintergrund-Workspace über einem leeren Ordner im Paseo-Home-Ordner. Der Workspace wird archiviert, wenn die Antwort eintrifft, wenn du die Karte zuklappst oder nach 60 Sekunden ohne Antwort.

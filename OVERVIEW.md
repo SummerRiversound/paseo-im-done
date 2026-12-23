@@ -2,7 +2,7 @@ im done shows which of your Paseo sessions are really finished, then archives th
 
 ## How it works
 
-Open the card with the "im done" chip above the composer, with ⌘⇧. on macOS (Ctrl+Shift+. on Windows and Linux), or with "Open im done" in the Command Center. It unfolds at the bottom of the chat. In a browser and the desktop app, opening it by keys or from the Command Center puts the focus on Archive, so Enter presses it. Escape folds the card when you are not typing in a text field.
+Open the card with the "im done" chip above the composer, with ⌘⇧. on macOS (Ctrl+Shift+. on Windows and Linux), or with "Open im done" in the Command Center. It unfolds at the bottom of the chat. In a browser and the desktop app, opening it by keys or from the Command Center puts the focus on Archive, so Enter presses it. Escape folds the card and leaves your text alone.
 
 The card first applies fixed rules, then asks AI about this session and the other sessions that pass them. Subagents are not read.
 
@@ -13,7 +13,7 @@ The card first applies fixed rules, then asks AI about this session and the othe
 
 ### Archiving
 
-One press archives what is checked. A second press within 5 seconds is needed when the workspace is included, when something checked is still working or was not found done, or when this session's composer holds unsent text. The button says which. Archiving a session that is still working stops its current turn. If something checked changed after the list was read, nothing is archived and the list is read again.
+One press archives what is checked. A second press within 5 seconds is needed when the workspace is included, when something checked is still working or was not found done, or when this session's composer holds unsent text. The button says which. While AI is still reading this session, one press archives it. Archiving a session that is still working stops its current turn. If something checked changed after the list was read, nothing is archived and the list is read again.
 
 Archiving the workspace archives every session in it and closes its terminals. Paseo removes the folder of a worktree it created and keeps the branch; any other folder stays. The workspace row says which applies, and lists open terminals, uncommitted changes and unpushed commits.
 
@@ -42,7 +42,7 @@ Settings > Plugins > im done:
 
 Opening the card starts one background agent when there is a session to read. For each session it gets the title, the end of your last message (up to 400 characters) and the end of the assistant's text after it (up to 1,500 characters), without tool output. That text goes to the provider that runs the agent. im done sends nothing anywhere else and does not write session text to its log.
 
-- Provider: Claude when it is ready, otherwise another ready built-in provider that has a read-only mode. Providers added by hand are not used. The provider's small model is used when it has one, otherwise its default model. This uses your account with that provider.
+- Provider: Claude when it is ready, otherwise another ready built-in provider that has a read-only mode. Codex has no such mode today, so it is not used, and neither are providers added by hand. The provider's small model is used when it has one, otherwise its default model. This uses your account with that provider.
 - Claude runs without any tool, without MCP servers, and without your settings files, so your hooks, plugins and CLAUDE.md are not loaded.
 - Another provider runs in its read-only mode, and every permission it asks for is refused. It may still be able to read files on the computer without asking.
 - The agent runs in its own background workspace over an empty folder in the Paseo home folder. The workspace is archived when the answer arrives, when you fold the card, or after 60 seconds without an answer.

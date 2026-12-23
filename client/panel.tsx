@@ -155,7 +155,12 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   // gives a disabled button no focus.
   const button = useRef<View>(null);
   useEffect(() => {
-    if (focusOnOpen && Platform.OS === "web") (button.current as unknown as { focus?: () => void } | null)?.focus?.();
+    if (!focusOnOpen || Platform.OS !== "web") return;
+    const focus = () => (button.current as unknown as { focus?: () => void } | null)?.focus?.();
+    focus();
+    // The Command Center hands focus back to the composer as it closes, just after this card mounts.
+    const id = setTimeout(focus, 50);
+    return () => clearTimeout(id);
   }, []);
 
   const checks = useMemo(() => effectiveChecks(rows ?? [], overrides), [rows, overrides]);

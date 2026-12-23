@@ -2,7 +2,7 @@ im done vous montre lesquelles de vos sessions Paseo sont vraiment terminées, p
 
 ## Fonctionnement
 
-Ouvrez la carte avec la pastille « im done » au-dessus du champ de message, avec ⌘⇧. sous macOS (Ctrl+Shift+. sous Windows et Linux) ou avec « Ouvrir im done » dans le Centre de commandes. Elle se déplie en bas du chat. Dans un navigateur et dans l’app de bureau, l’ouvrir au clavier ou depuis le Centre de commandes place le focus sur Archiver, si bien qu’Entrée actionne le bouton. Échap replie la carte quand vous n’êtes pas en train de saisir dans un champ de texte.
+Ouvrez la carte avec la pastille « im done » au-dessus du champ de message, avec ⌘⇧. sous macOS (Ctrl+Shift+. sous Windows et Linux) ou avec « Ouvrir im done » dans le Centre de commandes. Elle se déplie en bas du chat. Dans un navigateur et dans l’app de bureau, l’ouvrir au clavier ou depuis le Centre de commandes place le focus sur Archiver, si bien qu’Entrée actionne le bouton. Échap replie la carte et garde le texte que vous avez saisi.
 
 La carte applique d’abord des règles fixes, puis interroge l’IA sur cette session et sur les autres sessions qui les passent. Les sous-agents ne sont pas lus.
 
@@ -13,7 +13,7 @@ La carte applique d’abord des règles fixes, puis interroge l’IA sur cette s
 
 ### Archivage
 
-Un appui archive ce qui est coché. Un second appui dans les 5 secondes est nécessaire quand l’espace de travail est inclus, quand un élément coché travaille encore ou n’a pas été jugé terminé, ou quand le champ de message de cette session contient du texte non envoyé. Le bouton dit lequel de ces cas s’applique. Archiver une session qui travaille encore arrête son tour en cours. Si un élément coché a changé après la lecture de la liste, rien n’est archivé et la liste est relue.
+Un appui archive ce qui est coché. Un second appui dans les 5 secondes est nécessaire quand l’espace de travail est inclus, quand un élément coché travaille encore ou n’a pas été jugé terminé, ou quand le champ de message de cette session contient du texte non envoyé. Le bouton dit lequel de ces cas s’applique. Tant que l’IA lit encore cette session, un seul appui suffit pour l’archiver. Archiver une session qui travaille encore arrête son tour en cours. Si un élément coché a changé après la lecture de la liste, rien n’est archivé et la liste est relue.
 
 Archiver l’espace de travail archive toutes ses sessions et ferme ses terminaux. Paseo supprime le dossier d’un worktree qu’il a créé et conserve la branche ; tout autre dossier reste. La ligne de l’espace de travail dit quel cas s’applique et signale les terminaux ouverts, les modifications non commitées et les commits non poussés.
 
@@ -42,7 +42,7 @@ Paramètres > Plugins > im done :
 
 L’ouverture de la carte lance un agent en arrière-plan quand il y a une session à lire. Pour chaque session, il reçoit le titre, la fin de votre dernier message (400 caractères au plus) et la fin du texte de l’assistant qui suit (1 500 caractères au plus), sans la sortie des outils. Ce texte est envoyé au fournisseur qui exécute l’agent. im done n’envoie rien ailleurs et n’écrit pas le contenu des sessions dans son journal.
 
-- Fournisseur : Claude quand il est prêt, sinon un autre fournisseur intégré prêt qui dispose d’un mode en lecture seule. Les fournisseurs ajoutés à la main ne sont pas utilisés. Le petit modèle du fournisseur est utilisé s’il en a un, sinon son modèle par défaut. Cela passe par votre compte chez ce fournisseur.
+- Fournisseur : Claude quand il est prêt, sinon un autre fournisseur intégré prêt qui dispose d’un mode en lecture seule. Codex n’a pas ce mode aujourd’hui, il n’est donc pas utilisé, pas plus que les fournisseurs ajoutés à la main. Le petit modèle du fournisseur est utilisé s’il en a un, sinon son modèle par défaut. Cela passe par votre compte chez ce fournisseur.
 - Claude s’exécute sans aucun outil, sans serveur MCP et sans vos fichiers de paramètres : vos hooks, vos plugins et CLAUDE.md ne sont donc pas chargés.
 - Un autre fournisseur s’exécute dans son mode en lecture seule, et toute autorisation qu’il demande est refusée. Il peut tout de même être en mesure de lire des fichiers de l’ordinateur sans demander.
 - L’agent s’exécute dans son propre espace de travail en arrière-plan, sur un dossier vide situé dans le dossier principal de Paseo. Cet espace de travail est archivé quand la réponse arrive, quand vous repliez la carte ou après 60 secondes sans réponse.

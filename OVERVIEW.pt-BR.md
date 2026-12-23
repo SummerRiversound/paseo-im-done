@@ -2,7 +2,7 @@ O im done mostra quais das suas sessões do Paseo estão realmente concluídas e
 
 ## Como funciona
 
-Abra o cartão pela etiqueta “im done” acima do campo de mensagem, com ⌘⇧. no macOS (Ctrl+Shift+. no Windows e no Linux) ou por “Abrir im done” na Central de comandos. Ele se abre no fim do chat. No navegador e no app para desktop, ao abrir pelo teclado ou pela Central de comandos o foco vai para Arquivar, então Enter pressiona o botão. Escape recolhe o cartão quando você não está digitando em um campo de texto.
+Abra o cartão pela etiqueta “im done” acima do campo de mensagem, com ⌘⇧. no macOS (Ctrl+Shift+. no Windows e no Linux) ou por “Abrir im done” na Central de comandos. Ele se abre no fim do chat. No navegador e no app para desktop, ao abrir pelo teclado ou pela Central de comandos o foco vai para Arquivar, então Enter pressiona o botão. Escape recolhe o cartão e mantém o texto que você digitou.
 
 O cartão primeiro aplica regras fixas e depois pergunta à IA sobre esta sessão e as outras sessões que passam por elas. Os subagentes não são lidos.
 
@@ -13,7 +13,7 @@ O cartão primeiro aplica regras fixas e depois pergunta à IA sobre esta sessã
 
 ### Arquivar
 
-Um toque arquiva o que está marcado. É preciso um segundo toque em até 5 segundos quando o workspace está incluído, quando algo marcado ainda está trabalhando ou não foi considerado concluído, ou quando o campo de mensagem desta sessão tem texto não enviado. O botão diz qual é o caso. Arquivar uma sessão que ainda está trabalhando interrompe o turno atual dela. Se algo marcado mudou depois que a lista foi lida, nada é arquivado e a lista é lida de novo.
+Um toque arquiva o que está marcado. É preciso um segundo toque em até 5 segundos quando o workspace está incluído, quando algo marcado ainda está trabalhando ou não foi considerado concluído, ou quando o campo de mensagem desta sessão tem texto não enviado. O botão diz qual é o caso. Enquanto a IA ainda lê esta sessão, um toque basta para arquivá-la. Arquivar uma sessão que ainda está trabalhando interrompe o turno atual dela. Se algo marcado mudou depois que a lista foi lida, nada é arquivado e a lista é lida de novo.
 
 Arquivar o workspace arquiva todas as sessões dele e fecha os terminais. O Paseo remove a pasta de um worktree criado por ele e mantém a branch; qualquer outra pasta fica. A linha do workspace diz qual é o caso e mostra terminais abertos, alterações sem commit e commits sem push.
 
@@ -42,7 +42,7 @@ Configurações > Plugins > im done:
 
 Abrir o cartão inicia um agente em segundo plano quando há alguma sessão para ler. De cada sessão ele recebe o título, o final da sua última mensagem (até 400 caracteres) e o final do texto do assistente depois dela (até 1.500 caracteres), sem a saída das ferramentas. Esse texto vai para o provedor que executa o agente. O im done não envia nada para nenhum outro lugar e não grava o conteúdo das sessões no log.
 
-- Provedor: o Claude quando está pronto; caso contrário, outro provedor integrado que esteja pronto e tenha um modo somente leitura. Provedores adicionados manualmente não são usados. É usado o modelo pequeno do provedor quando houver; caso contrário, o modelo padrão. Isso consome a sua conta nesse provedor.
+- Provedor: o Claude quando está pronto; caso contrário, outro provedor integrado que esteja pronto e tenha um modo somente leitura. O Codex não tem esse modo hoje, então não é usado, nem os provedores adicionados manualmente. É usado o modelo pequeno do provedor quando houver; caso contrário, o modelo padrão. Isso consome a sua conta nesse provedor.
 - O Claude é executado sem nenhuma ferramenta, sem servidores MCP e sem os seus arquivos de configuração, portanto seus hooks, plugins e CLAUDE.md não são carregados.
 - Outro provedor é executado no modo somente leitura, e toda permissão que ele pedir é negada. Ainda assim, ele pode conseguir ler arquivos do computador sem perguntar.
 - O agente é executado em um workspace próprio em segundo plano, sobre uma pasta vazia dentro da pasta principal do Paseo. Esse workspace é arquivado quando a resposta chega, quando você recolhe o cartão ou após 60 segundos sem resposta.

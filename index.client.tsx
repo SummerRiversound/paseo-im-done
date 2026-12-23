@@ -17,7 +17,7 @@ export default function contribute(client: PluginClientContext) {
     // Mod is Cmd on macOS and Ctrl elsewhere; users can rebind it in Settings > Shortcuts.
     client.addKeybinding({ action: OPEN_ACTION, combo: "Mod+Shift+." }),
     client.addCommandCenterItem({ id: "open", action: OPEN_ACTION, keywords: ["done", "archive", "cleanup", "tidy", "정리", "보관", "끝", "마무리"] }),
-    // Live only while the card is unfolded (useActionScope in DonePanel). Bare keys never fire while typing.
+    // Live only while the card is unfolded (useActionScope in DonePanel); Escape works from the composer too.
     client.addAction({ id: CLOSE_ACTION, title: messages.message("closeAction"), icon: "X", context: "agent" }),
     client.addKeybinding({ action: CLOSE_ACTION, combo: "Escape", when: { scope: PANEL_SCOPE } }),
   ];
