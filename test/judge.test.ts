@@ -70,11 +70,11 @@ test("an answer that is not JSON fails every row", () => {
   assert.equal(readVerdicts(null, [A]), null);
 });
 
-test("reasons lose Markdown marks and are cut to 80 characters", () => {
+test("reasons lose Markdown marks and are cut to 160 characters", () => {
   const long = `**Done**: the \`login\` fix is [merged](https://x.y/1) ${"and more ".repeat(20)}`;
   const v = readVerdicts(JSON.stringify({ items: [{ id: A, verdict: "done", reason: long }] }), [A])!.get(A)!;
   assert.ok(v.reason.startsWith("Done: the login fix is merged and more"));
-  assert.equal(v.reason.length, 80);
+  assert.equal(v.reason.length, 160);
   assert.ok(v.reason.endsWith("…"));
   assert.doesNotMatch(v.reason, /[*`[\]]|https/);
 });

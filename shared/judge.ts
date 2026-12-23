@@ -23,7 +23,7 @@ export const MAX_JUDGED = 30;
 const USER_MAX = 400;
 const ASSISTANT_MAX = 1500;
 const TITLE_MAX = 80;
-const REASON_MAX = 80;
+const REASON_MAX = 160;
 const VERDICTS: readonly Verdict[] = ["done", "waiting_user", "waiting_review", "deferred", "unclear"];
 
 /** The structured output the judge must give. */
