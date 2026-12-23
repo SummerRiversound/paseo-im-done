@@ -28,7 +28,17 @@ interface ToJudge {
  * This session and the siblings that pass both show as reading; a judge (stage 3) then reads them,
  * and their rows and the recomputed workspace row follow as `row` events, then one `judged` event.
  */
-export async function serveScan(input: Input, { paseo, push, signal }: Ctx, prefs: PluginSettings<typeof prefSettings.schema>) {
+export async function serveScan(input: Input, ctx: Ctx, prefs: PluginSettings<typeof prefSettings.schema>) {
+  try {
+    return await scan(input, ctx, prefs);
+  } catch (e) {
+    // The card shows only the first line; the log keeps the reason for later.
+    console.log(`[im-done] scan failed: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`);
+    throw e;
+  }
+}
+
+async function scan(input: Input, { paseo, push, signal }: Ctx, prefs: PluginSettings<typeof prefSettings.schema>) {
   // Looked up alongside the reads, not after them: the first lookup runs `paseo --version`.
   const cli = findPaseo();
   const [found, ws] = await Promise.all([paseo.agents.ref(input.agentId).refresh(), paseo.workspaces.ref(input.workspaceId).refresh()]);

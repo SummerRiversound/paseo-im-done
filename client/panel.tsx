@@ -44,6 +44,7 @@ const CONFIRM_GAP_MS = 500;
 const sm = (theme: PluginTheme) => theme.fontSize?.sm ?? 12;
 const base = (theme: PluginTheme) => theme.fontSize?.base ?? 14;
 const firstLine = (s: string) => (s.split("\n")[0] ?? "").slice(0, 200);
+const SCAN_RETRIES = 3;
 const IN_FLIGHT_CODES = new Set(["running", "permission", "queued", "background"]);
 
 /**
@@ -90,6 +91,8 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   const listedAt = useRef(0);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armedAt = useRef(0);
+  // A scan cut off (the plugin reloaded, the daemon reconnected) is opened again a few times on its own.
+  const retries = useRef(0);
   useEffect(() => () => void (armTimer.current && clearTimeout(armTimer.current)), []);
 
   const scan = useSubscription(
@@ -98,6 +101,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     (e) => {
       if (frozen.current) return;
       if (e.type === "list") {
+        retries.current = 0;
         listedAt.current = Date.now();
         setRows(e.rows);
         setOverrides(new Map());
@@ -111,6 +115,16 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       }
     },
   );
+
+  const lost = !frozen.current && (scan.status === "error" || scan.status === "closed");
+  useEffect(() => {
+    if (!lost || retries.current >= SCAN_RETRIES) return;
+    const id = setTimeout(() => {
+      retries.current += 1;
+      setNonce((n) => n + 1);
+    }, 700 * (retries.current + 1));
+    return () => clearTimeout(id);
+  }, [lost, nonce]);
 
   // Live state of this session and its workspace, so the button reacts without a rescan.
   const status = useAgent(agentId, (a) => a.status);
@@ -299,11 +313,14 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
 
   let body;
   let footer = null;
-  if (scan.status === "error" && !frozen.current) {
+  if (lost && retries.current >= SCAN_RETRIES) {
     body = (
       <View>
-        {muted(t("scanFailed"), "CircleX", c.statusDanger)}
-        {textButton(t("retry"), () => setNonce((n) => n + 1))}
+        {muted(scan.status === "error" ? t("scanFailedWhy", { why: firstLine(scan.error.message) }) : t("scanFailed"), "CircleX", c.statusDanger)}
+        {textButton(t("retry"), () => {
+          retries.current = 0;
+          setNonce((n) => n + 1);
+        })}
       </View>
     );
   } else if (rows && phase === "result") {
