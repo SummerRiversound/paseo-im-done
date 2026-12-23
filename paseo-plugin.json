@@ -1,12 +1,64 @@
 {
   "id": "paseo-im-done",
   "name": "im done",
-  "description": "Tidy up finished work in one press: archive this session, its subagents, finished sibling sessions and the workspace, with AI reading which sessions are really done.",
-  "media": [],
+  "description": "See which sessions are really finished, then archive them and their workspace together from one checklist card.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/card.png",
+    "assets/demo.mp4",
+    "assets/checklist.png",
+    "assets/confirm.png",
+    "assets/settings.png",
+    "assets/phone.png"
+  ],
   "translations": {
     "ko": {
       "name": "im done",
-      "description": "끝난 일을 한 번에 정리합니다. 이 세션, 서브에이전트, 끝난 다른 세션, 워크스페이스를 보관하고, 정말 끝났는지는 AI가 마지막 대화를 읽어 판단합니다."
+      "description": "정말 끝난 세션이 무엇인지 알려 주고, 체크리스트 카드 하나에서 세션과 워크스페이스를 함께 보관합니다.",
+      "media": [
+        "assets/card-ko.png",
+        "assets/demo.mp4",
+        "assets/checklist-ko.png",
+        "assets/confirm.png",
+        "assets/settings.png",
+        "assets/phone.png"
+      ]
+    },
+    "ja": {
+      "name": "im done",
+      "description": "本当に終わったセッションを見分けて、1 枚のチェックリストカードからセッションとワークスペースをまとめてアーカイブします。"
+    },
+    "zh-CN": {
+      "name": "im done",
+      "description": "看清哪些会话是真的完成了，然后在一张清单卡片里把会话和工作区一起归档。",
+      "media": [
+        "assets/card-zh-CN.png",
+        "assets/demo.mp4",
+        "assets/checklist-zh-CN.png",
+        "assets/confirm.png",
+        "assets/settings.png",
+        "assets/phone.png"
+      ]
+    },
+    "zh-TW": {
+      "name": "im done",
+      "description": "看清哪些工作階段是真的完成了，然後在一張清單卡片裡把工作階段和工作區一起封存。"
+    },
+    "es": {
+      "name": "im done",
+      "description": "Mira qué sesiones están terminadas de verdad y archívalas junto con su espacio de trabajo desde una sola tarjeta."
+    },
+    "pt-BR": {
+      "name": "im done",
+      "description": "Veja quais sessões estão realmente concluídas e arquive-as junto com o workspace a partir de um único cartão."
+    },
+    "de": {
+      "name": "im done",
+      "description": "Sieh, welche Sitzungen wirklich fertig sind, und archiviere sie samt Workspace über eine einzige Karte."
+    },
+    "fr": {
+      "name": "im done",
+      "description": "Voyez quelles sessions sont vraiment terminées, puis archivez-les avec leur espace de travail depuis une seule carte."
     }
   },
   "requirements": {
