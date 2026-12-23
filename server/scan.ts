@@ -1,10 +1,11 @@
 import type { SubscriptionEvent, SubscriptionInput } from "@getpaseo/plugin";
-import type { PluginSubscriptionContext } from "@getpaseo/plugin/server";
+import type { PluginSettings, PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import { sentenceBlock } from "../shared/heuristics";
 import { type JudgeItem, MAX_JUDGED, pickForJudge } from "../shared/judge";
 import { agentKey, type SessionInput, sessionRow, workspaceRow } from "../shared/plan";
 import type { Row, scanSubscription } from "../shared/rpc";
 import { agentBlock, openPr, type SessionRole } from "../shared/rules";
+import type { prefSettings } from "../shared/settings";
 import type { LastTurn } from "../shared/turn";
 import { findPaseo } from "./cli";
 import { runJudge } from "./judge";
@@ -27,7 +28,7 @@ interface ToJudge {
  * This session and the siblings that pass both show as reading; a judge (stage 3) then reads them,
  * and their rows and the recomputed workspace row follow as `row` events, then one `judged` event.
  */
-export async function serveScan(input: Input, { paseo, push, signal }: Ctx) {
+export async function serveScan(input: Input, { paseo, push, signal }: Ctx, prefs: PluginSettings<typeof prefSettings.schema>) {
   // Looked up alongside the reads, not after them: the first lookup runs `paseo --version`.
   const cli = findPaseo();
   const [found, ws] = await Promise.all([paseo.agents.ref(input.agentId).refresh(), paseo.workspaces.ref(input.workspaceId).refresh()]);
@@ -43,6 +44,9 @@ export async function serveScan(input: Input, { paseo, push, signal }: Ctx) {
     ...siblings.map((agent) => ({ agent, role: "sibling" as const })),
   ];
 
+  // Off in the plugin settings: this session is not read; only its live state (a turn, a permission) warns.
+  const saved = await prefs.read();
+  const judgeThisSession = saved.status !== "ready" || saved.values.judgeThisSession;
   const now = new Date();
   const prOpen = openPr(ws);
   const queues = await Promise.all(sessions.map((s) => queueLength(paseo, s.agent.id)));
@@ -51,7 +55,7 @@ export async function serveScan(input: Input, { paseo, push, signal }: Ctx) {
     sessions.map(async ({ agent, role }, i): Promise<Row> => {
       const parentKey = role === "subagent" ? agentKey(current.id) : undefined;
       const block = agentBlock(agent, { queue: queues[i], prOpen, now, timeZone: input.timeZone, role });
-      if (block || role === "subagent") return sessionRow({ agent, role, block, parentKey });
+      if (block || role === "subagent" || (role === "current" && !judgeThisSession)) return sessionRow({ agent, role, block, parentKey });
       // Stage 2: read the last turn; one that cannot be read blocks this row, not the scan.
       try {
         const { turn, cursor } = await lastTurn(paseo, agent.id);

@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { messages } from "./client/messages";
 import { CLOSE_ACTION, OPEN_ACTION, PANEL_SCOPE } from "./client/panel-state";
+import { PrefsSettings } from "./client/settings";
 import { DoneCard, DonePill } from "./client/surfaces";
 
 const ICON = "CheckCheck";
@@ -9,6 +10,7 @@ export default function contribute(client: PluginClientContext) {
   const stops = [
     client.addComposerPillItem({ id: "done", title: messages.message("title"), Component: DonePill }),
     client.addChatFooterItem({ id: "done-card", Component: DoneCard }),
+    client.addSettingsScreen({ id: "prefs", title: messages.message("settingsTitle"), icon: "SlidersHorizontal", Component: PrefsSettings }),
     // No `run`: the chip of the focused agent tab handles it by toggling its card.
     client.addAction({ id: OPEN_ACTION, title: messages.message("openAction"), icon: ICON, context: "agent" }),
     // Mod is Cmd on macOS and Ctrl elsewhere; users can rebind it in Settings > Shortcuts.
