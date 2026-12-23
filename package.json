@@ -1,8 +1,13 @@
 {
   "name": "paseo-im-done",
   "private": true,
-  "version": "0.0.0",
-  "description": "Tidy up finished work in Paseo in one press: archive this session, its subagents, finished sibling sessions and the workspace.",
+  "version": "0.1.0",
+  "description": "See which sessions are really finished, then archive them and their workspace together from one checklist card.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SummerRiversound/paseo-im-done.git"
+  },
+  "license": "MIT",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
@@ -11,7 +16,8 @@
     "index.server.ts",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "assets/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
