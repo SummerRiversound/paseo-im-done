@@ -11,11 +11,9 @@ type Output = RpcOutput<typeof runRpc>;
 
 const firstLine = (e: unknown) => ((e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "").slice(0, 500);
 
-/** Refuses steps the client could not have been offered: other workspaces, projects, bad ids. */
+/** Refuses steps the client could not have been offered: other workspaces, bad ids. */
 function validate(input: Input) {
   checkPlan(input.action, input.steps);
-  // Project delete removes worktree folders on disk; it is not offered.
-  if (input.steps.some((s) => s.kind === "project")) throw new Error("Project delete is not available.");
   for (const s of input.steps) {
     if (s.kind === "agent" && !AGENT_ID.test(s.id)) throw new Error("A session id is malformed.");
     if (s.kind === "workspace" && s.id !== input.workspaceId) throw new Error("A workspace step names another workspace.");
@@ -41,7 +39,7 @@ export async function serveRun(input: Input, { paseo }: PluginHandlerContext): P
   }
 
   const results: StepResult[] = [];
-  for (const s of orderSteps(input.action, input.steps)) {
+  for (const s of orderSteps(input.steps)) {
     results.push(cli ? await deleteAgent(paseo, cli, s) : s.kind === "workspace" ? await archiveWorkspace(paseo, s) : await archiveAgent(paseo, s));
   }
   const has = (...statuses: StepResult["status"][]) => results.some((r) => statuses.includes(r.status));

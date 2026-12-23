@@ -20,6 +20,9 @@ export const Warning = z.object({
 });
 export type Warning = z.infer<typeof Warning>;
 
+// Above the sessions a scan reads (200) with this session and the workspace.
+const MAX_ROWS = 300;
+
 // The workspace's stamp names every session in it, about 65 characters each.
 const Stamp = z.string().max(20_000);
 
@@ -28,7 +31,7 @@ export const Row = z.object({
   kind: z.enum(["agent", "workspace"]),
   id: z.string(),
   title: z.string().max(200),
-  role: z.enum(["current", "subagent", "sibling", "workspace", "member"]), // member: project-delete guard rows
+  role: z.enum(["current", "subagent", "sibling", "workspace"]),
   parentKey: z.string().optional(),
   state: z.enum(["ready", "blocked", "reading"]),
   checked: z.boolean(),
@@ -46,7 +49,6 @@ export const scanSubscription = defineSubscription({
   input: z.object({
     agentId: z.string().regex(AGENT_ID),
     workspaceId: z.string().regex(WORKSPACE_ID),
-    target: z.enum(["workspace", "project"]),
     timeZone: z.string().max(64),
     locale: z.string().max(16),
     nonce: z.number().int(), // bump to rescan
@@ -54,8 +56,7 @@ export const scanSubscription = defineSubscription({
   event: z.discriminatedUnion("type", [
     z.object({
       type: z.literal("list"),
-      rows: z.array(Row).max(300),
-      project: z.object({ id: z.string(), name: z.string(), workspaceCount: z.number().int() }).nullable(),
+      rows: z.array(Row).max(MAX_ROWS),
       canDelete: z.boolean(),
     }),
     z.object({ type: z.literal("row"), row: Row }),
@@ -65,9 +66,9 @@ export const scanSubscription = defineSubscription({
 
 export const Step = z.object({
   key: z.string(),
-  kind: z.enum(["agent", "workspace", "project"]),
+  kind: z.enum(["agent", "workspace"]),
   id: z.string().min(1),
-  role: z.enum(["current", "subagent", "sibling", "workspace", "project"]),
+  role: z.enum(["current", "subagent", "sibling", "workspace"]),
   stamp: Stamp,
 });
 export type Step = z.infer<typeof Step>;
@@ -87,8 +88,7 @@ export const runRpc = defineRpc({
     action: z.enum(["archive", "delete"]),
     agentId: z.string().regex(AGENT_ID),
     workspaceId: z.string().regex(WORKSPACE_ID),
-    steps: z.array(Step).min(1).max(100),
-    confirmName: z.string().max(200).optional(),
+    steps: z.array(Step).min(1).max(MAX_ROWS),
   }),
   output: z.object({
     outcome: z.enum(["done", "changed", "blocked", "partial"]),

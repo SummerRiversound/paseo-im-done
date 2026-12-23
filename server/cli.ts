@@ -29,12 +29,12 @@ export async function findPaseo(): Promise<string | null> {
   return null;
 }
 
-/** Deletes one session (or project) with the CLI. Any failure, "not found" included, is `failed`. */
+/** Deletes one session with the CLI. Any failure, "not found" included, is `failed`. */
 export async function runDelete(cli: string, step: Step): Promise<StepResult> {
   try {
     // A failed delete can still exit 0: the reason is then a warning on stderr.
-    const { stdout, stderr } = await execCommand(cli, deleteArgs(step, process.env), { timeout: 30_000 });
-    if (step.kind === "agent" && !deletedOne(stdout)) return { key: step.key, status: "failed", error: cliError(stdout, stderr) };
+    const { stdout, stderr } = await execCommand(cli, deleteArgs(step.id, process.env), { timeout: 30_000 });
+    if (!deletedOne(stdout)) return { key: step.key, status: "failed", error: cliError(stdout, stderr) };
     return { key: step.key, status: "deleted" };
   } catch (e) {
     const out = e as { stdout?: unknown; stderr?: unknown; message?: unknown };

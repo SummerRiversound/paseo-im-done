@@ -8,7 +8,7 @@ const code = (assistant: string, user?: string) => sentenceBlock(turn(assistant,
 test("a reply ending in a question is waiting for the user", () => {
   assert.equal(code("I found two ways. Shall I go with A or B?"), "waiting_user");
   assert.equal(code("수정 끝났습니다. 바로 머지할까요？"), "waiting_user");
-  assert.equal(code("Fixed it. Let me know if the layout looks right."), "waiting_user");
+  assert.equal(code("Two options are ready. **Which one do you prefer?**"), "waiting_user");
   // A question mark inside a URL is no question.
   assert.equal(code("Fixed. Docs at https://example.com/a?b=1 are updated."), null);
 });
@@ -48,4 +48,18 @@ test("an empty reply or an error last is an unfinished turn", () => {
 test("a reply that says it is done but still asks something is not passed", () => {
   assert.equal(code("All done, tests pass. Want me to open a PR too?"), "waiting_user");
   assert.equal(code("다 끝났습니다. 배포도 진행할까요"), "waiting_user");
+});
+
+test("words that are as often about the work itself do not block", () => {
+  for (const user of ["add a waiting spinner", "rename threshold", "retry the upload later in the queue", "나중에 다시 볼 수 있게 저장해 줘"]) assert.equal(code("Done. All tests pass.", user), null, user);
+  for (const reply of [
+    "Fixed the router, which now handles tabs.",
+    "승인 버튼 색을 고쳤습니다.",
+    'Added the "Do you want to leave?" dialog. All tests pass.',
+    "The tooltip shows again when you opened a prompt.",
+    "Fixed it. Let me know if you need anything else.",
+    "Why did it fail? The key changed on every run. Fixed, and all tests pass.",
+    "리뷰 대기 뱃지를 추가했습니다.",
+  ])
+    assert.equal(code(reply), null, reply);
 });

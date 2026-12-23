@@ -10,8 +10,8 @@ export type Workspace = NonNullable<Awaited<ReturnType<ReturnType<Paseo["workspa
 const PAGE = 100;
 const MAX = 200;
 
-/** The workspace's live agents, background ones included, newest first, at most 200. */
-export async function workspaceAgents(paseo: Paseo, workspaceId: string): Promise<Agent[]> {
+/** The workspace's live agents, background ones included, newest first, at most 200; `truncated` when there are more. */
+export async function workspaceAgents(paseo: Paseo, workspaceId: string): Promise<{ agents: Agent[]; truncated: boolean }> {
   const out: Agent[] = [];
   let cursor: string | undefined;
   while (out.length < MAX) {
@@ -22,10 +22,10 @@ export async function workspaceAgents(paseo: Paseo, workspaceId: string): Promis
       page: { limit: PAGE, ...(cursor ? { cursor } : {}) },
     });
     out.push(...page.entries.map((e) => e.agent));
-    if (!page.pageInfo.hasMore || !page.pageInfo.nextCursor) break;
+    if (!page.pageInfo.hasMore || !page.pageInfo.nextCursor) return { agents: out, truncated: false };
     cursor = page.pageInfo.nextCursor;
   }
-  return out.slice(0, MAX);
+  return { agents: out.slice(0, MAX), truncated: true };
 }
 
 /** Queued message count, or "failed" when the queue could not be read (which blocks). */
@@ -53,5 +53,5 @@ export async function currentAgentStamp(paseo: Paseo, agent: Agent, withCursor: 
 
 /** The workspace's stamp now. */
 export async function currentWorkspaceStamp(paseo: Paseo, ws: Workspace): Promise<string> {
-  return workspaceStamp(ws.pinnedAt, openPr(ws), await workspaceAgents(paseo, ws.id));
+  return workspaceStamp(ws.pinnedAt, openPr(ws), (await workspaceAgents(paseo, ws.id)).agents);
 }

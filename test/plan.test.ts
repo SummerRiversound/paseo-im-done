@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Row } from "../shared/rpc";
+import { type Row, runRpc, scanSubscription } from "../shared/rpc.ts";
 import { agentStamp, checkPlan, placeSessions, deleteDefaults, deleteHold, needsReading, visibleRows, ALL_SHOWN, stampBase, stampHasCursor, stampMatches, effectiveChecks, needsConfirm, orderSteps, type SessionInput, sessionRow, workspaceRow, workspaceStamp } from "../shared/plan.ts";
 
 const agent = (id: string, over: Partial<SessionInput["agent"]> = {}): SessionInput["agent"] => ({
@@ -29,7 +29,9 @@ test("only siblings judged done are pre-checked", () => {
   const reading = sessionRow({ agent: agent("r"), role: "sibling", block: null, cursor: "e:1", reading: true });
   assert.equal(reading.state, "reading");
   assert.equal(reading.checked, false);
-  assert.equal(workspaceRow({ ws, sessionRows: [reading], prOpen: null, sessions: seen(["r"]) }).checked, false);
+  const w = workspaceRow({ ws, sessionRows: [reading, unread], prOpen: null, sessions: seen(["r"]) });
+  assert.equal(w.checked, false);
+  assert.deepEqual(w.reason, { code: "reading_sessions", params: { count: 1 } });
   const blocked = sessionRow({ agent: agent("e"), role: "sibling", block: { code: "today" } });
   assert.equal(blocked.checked, false);
   assert.equal(blocked.state, "blocked");
@@ -79,20 +81,15 @@ test("the workspace, a row checked against its verdict, or unsent text needs two
   assert.equal(needsConfirm([done], true), null);
 });
 
-const step = (role: string, key = role) => ({ key, role: role as "current" | "subagent" | "sibling" | "workspace" | "project" });
+const step = (role: string, key = role) => ({ key, role: role as "current" | "subagent" | "sibling" | "workspace" });
 
-test("archive order is workspace, subagents, siblings, this session", () => {
-  const s = [step("current"), step("sibling", "s1"), step("subagent"), step("workspace"), step("sibling", "s2")];
-  assert.deepEqual(keys(orderSteps("archive", s)), ["workspace", "subagent", "s1", "s2", "current"]);
+test("steps run subagents first, this session last", () => {
+  const s = [step("current"), step("sibling", "s1"), step("subagent"), step("sibling", "s2")];
+  assert.deepEqual(keys(orderSteps(s)), ["subagent", "s1", "s2", "current"]);
 });
 
-test("delete order is subagents, siblings, this session", () => {
-  const s = [step("current"), step("sibling"), step("subagent")];
-  assert.deepEqual(keys(orderSteps("delete", s)), ["subagent", "sibling", "current"]);
-});
-
-test("the delete step pre-selects only this session and its non-running subagents", () => {
-  const cur = sessionRow({ agent: agent("cur"), role: "current", block: null });
+test("the delete step pre-selects only this session, and only when it was found done", () => {
+  const cur = sessionRow({ agent: agent("cur"), role: "current", block: null, verdict: { verdict: "done", reason: { code: "ai" } } });
   const sub = sessionRow({ agent: agent("sub"), role: "subagent", block: null, parentKey: cur.key });
   const busySub = sessionRow({ agent: agent("busy", { status: "running" }), role: "subagent", block: { code: "running" }, parentKey: cur.key });
   // A sibling judged done is pre-checked for archive, never for delete.
@@ -101,13 +98,16 @@ test("the delete step pre-selects only this session and its non-running subagent
   const picks = deleteDefaults([cur, sub, busySub, done, w]);
   assert.deepEqual([...picks], [
     [cur.key, true],
-    [sub.key, true],
+    [sub.key, false],
     [busySub.key, false],
     [done.key, false],
   ]);
   // A running this-session is not pre-selected either.
   const running = sessionRow({ agent: agent("cur", { status: "running" }), role: "current", block: { code: "running" } });
   assert.equal(deleteDefaults([running]).get(running.key), false);
+  // Nobody read it (its verdict is off in the settings, or still coming): nothing says it is done.
+  assert.equal(deleteDefaults([sessionRow({ agent: agent("cur"), role: "current", block: null })]).get(cur.key), false);
+  assert.equal(deleteDefaults([sessionRow({ agent: agent("cur"), role: "current", block: null, reading: true })]).get(cur.key), false);
 });
 
 test("the delete step never pre-selects a blocked subagent, and holds the ones with work in flight", () => {
@@ -148,8 +148,7 @@ test("agent stamps ignore updatedAt and activityAt but follow background work; w
   assert.equal(workspaceStamp(null, null, seen(["a"])), workspaceStamp(null, null, [...seen(["a"]), { id: "h", background: true, lastUserMessageAt: null }]));
 });
 
-test("an archive plan with a project step, or a delete plan with a workspace step, is refused", () => {
-  assert.throws(() => checkPlan("archive", [{ kind: "agent" }, { kind: "project" }]));
+test("a delete plan with a workspace step is refused, and so is a workspace archived beside sessions", () => {
   assert.throws(() => checkPlan("delete", [{ kind: "agent" }, { kind: "workspace" }]));
   // The workspace goes alone: Paseo archives its sessions with it.
   assert.throws(() => checkPlan("archive", [{ kind: "agent" }, { kind: "workspace" }]));
@@ -171,14 +170,16 @@ test("a session the user unchecked keeps a late workspace default from checking 
   assert.deepEqual(onPurpose.get(cur.key), { checked: true, locked: "workspace" });
 });
 
-test("this session's background work that ended since the scan is not a change; new work is", () => {
-  const busy = agentStamp(agent("cur", { backgroundWork: { count: 1, runningCount: 1 } }));
-  const idle = agentStamp(agent("cur", { backgroundWork: { count: 0, runningCount: 0 } }));
-  assert.equal(stampMatches("current", idle, busy), true);
-  assert.equal(stampMatches("current", busy, idle), false);
-  assert.equal(stampMatches("sibling", idle, busy), false);
+test("this session's work that ended since the scan is not a change; new work is", () => {
+  // As the daemon counts: waitingOn is the background work and the agents it waits for together.
+  const working = (work: number, agents = 0) => agentStamp(agent("cur", { backgroundWork: { count: work, runningCount: work }, waitingOn: work + agents }));
+  assert.equal(stampMatches("current", working(0), working(1)), true);
+  assert.equal(stampMatches("current", working(1), working(2, 1)), true);
+  assert.equal(stampMatches("current", working(1), working(0)), false);
+  assert.equal(stampMatches("current", working(0, 1), working(0)), false);
+  assert.equal(stampMatches("sibling", working(0), working(1)), false);
   // Anything else that changed still counts.
-  assert.equal(stampMatches("current", agentStamp(agent("cur", { status: "running" })), busy), false);
+  assert.equal(stampMatches("current", agentStamp(agent("cur", { status: "running" })), working(1)), false);
 });
 
 test("this session stays checked while it is read and after a not-done verdict, and shows the verdict", () => {
@@ -308,4 +309,24 @@ test("sessions are listed with their subagents under them, and one open in a tab
 test("while this session is still being read, one press archives it", () => {
   const reading = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", reading: true });
   assert.equal(needsConfirm([reading], false), null);
+});
+
+test("a session a sentence rule stopped shows that as its verdict, like the AI's", () => {
+  const row = sessionRow({ agent: agent("a"), role: "sibling", block: { code: "waiting_user" }, cursor: "e:1", quote: "Which one?" });
+  assert.deepEqual([row.state, row.checked, row.verdict, row.reason], ["ready", false, "waiting_user", undefined]);
+  assert.equal(workspaceRow({ ws, sessionRows: [row], prOpen: null, sessions: [] }).reason?.code, "busy_sessions");
+  const cur = sessionRow({ agent: agent("cur"), role: "current", block: { code: "deferred" }, cursor: "e:1" });
+  assert.equal(cur.checked, true);
+  assert.notEqual(needsConfirm([cur], false), null);
+});
+
+test("a workspace with more sessions than were listed is never pre-checked, and a full list still fits the contract", () => {
+  const rows = Array.from({ length: 201 }, (_, i) => sibling(`${i}`, { verdict: "done", reason: { code: "ai" } }));
+  const sessions = rows.map((r) => ({ id: `11111111-1111-4111-8111-${r.id.padStart(12, "0")}`, lastUserMessageAt: "2026-12-20T03:00:00.000Z" }));
+  assert.equal(workspaceRow({ ws, sessionRows: rows, prOpen: null, sessions }).checked, true);
+  const w = workspaceRow({ ws, sessionRows: rows, prOpen: null, sessions, truncated: true });
+  assert.deepEqual([w.checked, w.reason], [false, { code: "too_many_sessions" }]);
+  assert.doesNotThrow(() => scanSubscription.event.parse({ type: "list", rows: [...rows, w], canDelete: true }));
+  const all = rows.map((r) => ({ key: r.key, kind: r.kind, id: r.id, role: r.role, stamp: r.stamp }));
+  assert.doesNotThrow(() => runRpc.input.parse({ action: "archive", agentId: "11111111-1111-4111-8111-111111111111", workspaceId: "wks_1", steps: all }));
 });

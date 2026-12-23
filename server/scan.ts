@@ -48,7 +48,11 @@ async function scan(input: Input, { paseo, push, signal }: Ctx, prefs: PluginSet
   if (!current || !ws?.projectId || current.workspaceId !== input.workspaceId) throw new Error("This session or its workspace is no longer there.");
   const { projectId } = ws;
 
-  const agents = await workspaceAgents(paseo, input.workspaceId);
+  const [{ agents, truncated }, terminals] = await Promise.all([
+    workspaceAgents(paseo, input.workspaceId),
+    // Unknown is not worth failing the scan for: the row then does not mention terminals.
+    paseo.workspaces.ref(input.workspaceId).terminals.list().then((r) => r.entries.length, () => 0),
+  ]);
   const sessions = placeSessions([current, ...agents.filter((a) => a.id !== current.id)], current.id);
 
   // Off in the plugin settings: this session is not read; only its live state (a turn, a permission) warns.
@@ -79,12 +83,12 @@ async function scan(input: Input, { paseo, push, signal }: Ctx, prefs: PluginSet
     }),
   );
 
-  const wsRow = (sessionRows: readonly Row[]) => workspaceRow({ ws, sessionRows, prOpen, sessions: agents });
+  const wsRow = (sessionRows: readonly Row[]) => workspaceRow({ ws, sessionRows, prOpen, sessions: agents, truncated, terminals });
   rows.push(wsRow(rows));
 
   const canDelete = (await cli) !== null;
   if (signal.aborted) return;
-  await push({ type: "list", rows: visibleRows(rows, show), project: null, canDelete });
+  await push({ type: "list", rows: visibleRows(rows, show), canDelete });
   const blocked = rows.filter((r) => r.state === "blocked").length;
   console.log(`[im-done] scan: ${rows.length - 1} sessions, ${blocked} blocked, ${toJudge.length} to read`);
 

@@ -1,6 +1,6 @@
 // Where the paseo CLI may live and the exact argv for a delete. Pure: no node:* imports (the client
 // bundle pulls shared/), so the server passes in the platform, env and home folder.
-import { AGENT_ID, PROJECT_ID } from "./ids.ts";
+import { AGENT_ID } from "./ids.ts";
 
 export interface CliPlace {
   platform: string;
@@ -27,14 +27,12 @@ export function cliCandidates({ platform, env, homedir }: CliPlace): string[] {
 }
 
 /**
- * argv for deleting one session or one project. Only full ids; never `--all`, `--cwd` or `--force`.
+ * argv for deleting one session. Only a full id; never `--all`, `--cwd` or `--force`.
  * `--home` follows PASEO_HOME so the CLI talks to the same daemon as this plugin.
  */
-export function deleteArgs(step: { kind: string; id: string }, env: Readonly<Record<string, string | undefined>>): string[] {
-  let args: string[];
-  if (step.kind === "agent" && AGENT_ID.test(step.id)) args = ["delete", step.id, "--json"];
-  else if (step.kind === "project" && PROJECT_ID.test(step.id)) args = ["project", "delete", step.id, "--json"];
-  else throw new Error("Only a full session or project id can be deleted.");
+export function deleteArgs(id: string, env: Readonly<Record<string, string | undefined>>): string[] {
+  if (!AGENT_ID.test(id)) throw new Error("Only a full session id can be deleted.");
+  const args = ["delete", id, "--json"];
   const home = env.PASEO_HOME;
   if (home) {
     if (home.startsWith("-") || /[\r\n]/.test(home)) throw new Error("PASEO_HOME is not a usable path.");

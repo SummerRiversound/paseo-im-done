@@ -6,7 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import { deleteDefaults, deleteHold } from "../shared/plan";
 import type { Row } from "../shared/rpc";
 import type { T } from "./messages";
-import { effectText, reasonText } from "./reason-text";
+import { effectText, reasonText, verdictText } from "./reason-text";
 import { RowLabel, rowTitle } from "./rows";
 
 const ARM_MS = 3000;
@@ -18,8 +18,8 @@ const sm = (theme: PluginTheme) => theme.fontSize?.sm ?? 12;
 const base = (theme: PluginTheme) => theme.fontSize?.base ?? 14;
 
 /**
- * The delete step: sessions picked again by hand (this session and its subagents start picked,
- * other sessions never do), and a button that always needs two presses. No key runs it.
+ * The delete step: sessions picked again by hand (only this session starts picked, when it was found
+ * done), and a button that always needs two presses. No key runs it.
  */
 export function DeleteStep(props: {
   theme: PluginTheme;
@@ -84,7 +84,7 @@ export function DeleteStep(props: {
         const on = !hold && !!picks.get(row.key);
         const off = busy || hold;
         // Why the checklist did not call it done (an error, a heartbeat, ...), so a pick by hand is informed.
-        const why = isWs ? t("deleteWorkspaceNote") : row.role === "current" ? (currentWhy ?? "") : reasonText(t, row.reason);
+        const why = isWs ? t("deleteWorkspaceNote") : row.role === "current" ? (currentWhy ?? "") : reasonText(t, row.reason) || (row.verdict && row.verdict !== "done" ? verdictText(t, row.verdict) : "");
         const notes = [why, ...(isWs ? [] : row.effects.map((e) => effectText(t, e)))].filter(Boolean);
         return (
           <Pressable

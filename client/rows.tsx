@@ -24,7 +24,6 @@ const KIND = {
   current: { icon: "MessageSquare", key: "kindCurrent" },
   subagent: { icon: "Bot", key: "kindSubagent" },
   sibling: { icon: "MessageSquare", key: "kindSession" },
-  member: { icon: "MessageSquare", key: "kindSession" },
   workspace: { icon: "FolderGit2", key: "kindWorkspace" },
 } as const;
 

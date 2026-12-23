@@ -118,7 +118,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   };
   const scan = useSubscription(
     scanSubscription,
-    { agentId, workspaceId, target: "workspace", timeZone: timeZone.slice(0, 64), locale: locale.slice(0, 16), nonce },
+    { agentId, workspaceId, timeZone: timeZone.slice(0, 64), locale: locale.slice(0, 16), nonce },
     onScan,
   );
 
@@ -190,7 +190,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     setPhase((p) => (p === "armed" ? "ready" : p));
     setSessionsArmed(false);
   };
-  const toStep = (r: Row): Step => ({ key: r.key, kind: r.kind, id: r.id, role: r.role === "member" ? "sibling" : r.role, stamp: r.stamp });
+  const toStep = (r: Row): Step => ({ key: r.key, kind: r.kind, id: r.id, role: r.role, stamp: r.stamp });
 
   const toggle = (key: string) => {
     disarm();

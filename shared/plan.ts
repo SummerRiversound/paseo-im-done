@@ -29,20 +29,19 @@ export const stampHasCursor = (stamp: string) => stamp.split("|").length > STAMP
 /** The stamp without its timeline cursor: what a snapshot alone can re-check. */
 export const stampBase = (stamp: string) => stamp.split("|").slice(0, STAMP_FIELDS).join("|");
 
-const BACKGROUND_FIELD = 5;
+// Background work, and waitingOn, which counts it too.
+const WORK_FIELDS = [5, 6];
 
 /**
- * Whether a session still matches the stamp the user confirmed. For this session, background work
- * that ended since the scan is not a change: the button unblocked live when it did. Work that is
- * running now still is.
+ * Whether a session still matches the stamp the user confirmed. For this session, work that ended
+ * since the scan is not a change: the button unblocked live when it did. Work that started is.
  */
 export function stampMatches(role: Step["role"], now: string, scanned: string): boolean {
   if (now === scanned) return true;
   if (role !== "current") return false;
   const n = now.split("|");
   const s = scanned.split("|");
-  if (n[BACKGROUND_FIELD] !== "0") return false;
-  s[BACKGROUND_FIELD] = "0";
+  for (const i of WORK_FIELDS) if (Number(n[i]) <= Number(s[i])) s[i] = n[i];
   return n.join("|") === s.join("|");
 }
 
@@ -91,6 +90,8 @@ export function placeSessions<A extends { id: string; labels?: Record<string, st
   return [...out.values()];
 }
 
+const isVerdict = (code: string): code is Verdict => ["waiting_user", "waiting_review", "deferred"].includes(code);
+
 export interface SessionInput {
   agent: AgentFacts & { id: string; title: string | null };
   role: SessionRole;
@@ -129,6 +130,8 @@ export function sessionRow(s: SessionInput): Row {
     ...(s.quote ? { quote: s.quote.slice(0, 80) } : {}),
   };
   const keep = s.role === "current";
+  // A sentence rule says what the AI would: the row shows it as a verdict.
+  if (s.block && isVerdict(s.block.code)) return { ...base, state: "ready", checked: keep, verdict: s.block.code };
   if (s.block) return { ...base, state: "blocked", checked: keep, reason: s.block };
   if (s.role === "subagent") return { ...base, state: "ready", checked: !s.ofSibling };
   if (s.reading) return { ...base, state: "reading", checked: keep };
@@ -141,14 +144,19 @@ export interface WorkspaceInput {
   sessionRows: readonly Row[];
   prOpen: OpenPr | null;
   sessions: readonly StampedSession[];
+  /** The workspace has more sessions than `sessionRows`. */
+  truncated?: boolean;
+  terminals?: number;
 }
 
 /** The workspace row, pre-checked only when every rule passes and every session row is checked. */
-export function workspaceRow({ ws, sessionRows, prOpen, sessions }: WorkspaceInput): Row {
+export function workspaceRow({ ws, sessionRows, prOpen, sessions, truncated, terminals }: WorkspaceInput): Row {
   // A row checked against its verdict (this session not found done) is not settled either. A subagent
   // goes with its session, so only its own block counts.
   const settled = (r: Row) => r.state === "ready" && (r.role === "subagent" || (r.checked && !againstVerdict(r)));
-  const block = workspaceBlock(ws, sessionRows.map((r) => ({ checked: settled(r) })), prOpen);
+  const reading = sessionRows.filter((r) => r.state === "reading").length;
+  const unfinished = sessionRows.filter((r) => r.state !== "reading" && !settled(r)).length;
+  const block = workspaceBlock(ws, { reading, unfinished, truncated }, prOpen);
   return {
     key: workspaceKey(ws.id),
     kind: "workspace",
@@ -159,7 +167,7 @@ export function workspaceRow({ ws, sessionRows, prOpen, sessions }: WorkspaceInp
     checked: !block,
     running: false,
     ...(block ? { reason: block } : {}),
-    effects: workspaceEffects(ws),
+    effects: workspaceEffects(ws, terminals),
     stamp: workspaceStamp(ws.pinnedAt, prOpen, sessions),
   };
 }
@@ -225,31 +233,22 @@ export function deleteHold(r: Row): Reason | null {
   return r.state === "blocked" && r.reason && IN_FLIGHT.has(r.reason.code) ? r.reason : null;
 }
 
-/**
- * The delete step's first picks: this session and its subagents, only when the rules (and, for this
- * session, the AI) found them done. Siblings start unpicked (deleting another session is chosen by hand), and a blocked row
- * (error, queued, background, ...) is never pre-picked.
- */
+/** The delete step's first picks: this session, only when it was found done. Every other one is picked by hand. */
 export function deleteDefaults(rows: readonly Row[]): Map<string, boolean> {
-  return new Map(
-    rows.filter((r) => r.kind === "agent").map((r) => [r.key, r.state === "ready" && !r.running && (r.verdict === undefined || r.verdict === "done") && (r.role === "current" || r.role === "subagent")]),
-  );
+  return new Map(rows.filter((r) => r.kind === "agent").map((r) => [r.key, r.role === "current" && r.verdict === "done" && !r.running]));
 }
 
-/** Refuses a plan the card never offers: archive never removes a project, delete never a workspace, and a workspace goes alone. */
+/** Refuses a plan the card never offers: delete never takes a workspace, and a workspace is archived alone. */
 export function checkPlan(action: "archive" | "delete", steps: readonly Pick<Step, "kind">[]) {
-  if (action === "archive" && steps.some((s) => s.kind === "project")) throw new Error("An archive cannot include a project step.");
   if (action === "delete" && steps.some((s) => s.kind === "workspace")) throw new Error("A delete cannot include a workspace step.");
   if (steps.length > 1 && steps.some((s) => s.kind === "workspace")) throw new Error("A workspace is archived on its own: its sessions go with it.");
 }
 
-const ARCHIVE_ORDER = ["workspace", "subagent", "sibling", "current"];
-const DELETE_ORDER = ["project", "subagent", "sibling", "current"];
+const ORDER = ["workspace", "subagent", "sibling", "current"];
 
-/** Archive: workspace, subagents, siblings, this session last. Delete: the same without the workspace. */
-export function orderSteps<S extends Pick<Step, "role">>(action: "archive" | "delete", steps: readonly S[]): S[] {
-  const order = action === "archive" ? ARCHIVE_ORDER : DELETE_ORDER;
-  return [...steps].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+/** Subagents, then siblings, this session last. */
+export function orderSteps<S extends Pick<Step, "role">>(steps: readonly S[]): S[] {
+  return [...steps].sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role));
 }
 
 /** Which rows the card shows, from the plugin settings. */
@@ -261,17 +260,14 @@ export interface Show {
 }
 export const ALL_SHOWN: Show = { thisSession: true, subagents: true, siblings: true, workspace: true };
 
-const shownBy: Record<Row["role"], keyof Show | null> = { current: "thisSession", subagent: "subagents", sibling: "siblings", workspace: "workspace", member: null };
+const shownBy: Record<Row["role"], keyof Show> = { current: "thisSession", subagent: "subagents", sibling: "siblings", workspace: "workspace" };
 
 /**
  * The rows the settings show. A hidden row still goes with what is archived, so the rows shown say
  * so: a session takes its subagents along, and the workspace takes every session in it.
  */
 export function visibleRows(rows: readonly Row[], show: Show): Row[] {
-  const isShown = (r: Row) => {
-    const k = shownBy[r.role];
-    return k === null || show[k];
-  };
+  const isShown = (r: Row) => show[shownBy[r.role]];
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const parentOf = (r: Row) => (r.parentKey === undefined ? undefined : byKey.get(r.parentKey));
   // Hidden subagents a shown session takes along, by that session's key.

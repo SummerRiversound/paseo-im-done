@@ -143,7 +143,7 @@ interface ProviderEntry {
 
 const PREFERRED = ["claude", "codex"];
 // A small fast model is enough to read a few messages.
-const SMALL = /haiku|mini|flash|fast/i;
+const SMALL = /\b(haiku|mini|flash)\b/i;
 // The provider's own mode does the guarding (the tool policy only answers requests the mode sends):
 // planning first, then ask-for-everything. A provider with neither is not used.
 // colorTier is a display label, so it is trusted only from Paseo's built-in providers: a custom

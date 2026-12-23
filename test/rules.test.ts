@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AgentFacts, agentBlock, agentEffects, type BlockContext, isToday, openPr, type WorkspaceFacts, workspaceBlock, workspaceEffects } from "../shared/rules.ts";
+import { type AgentFacts, agentBlock, agentEffects, type BlockContext, isToday, openPr, type SessionCounts, type WorkspaceFacts, workspaceBlock, workspaceEffects } from "../shared/rules.ts";
 
 const NOW = new Date("2026-12-22T06:00:00Z"); // 15:00 in Seoul
 const idle = (over: Partial<AgentFacts> = {}): AgentFacts => ({
@@ -11,6 +11,7 @@ const idle = (over: Partial<AgentFacts> = {}): AgentFacts => ({
 });
 const ctx = (over: Partial<BlockContext> = {}): BlockContext => ({ queue: 0, prOpen: null, now: NOW, timeZone: "Asia/Seoul", role: "sibling", ...over });
 const code = (a: AgentFacts, c: Partial<BlockContext> = {}) => agentBlock(a, ctx(c))?.code ?? null;
+const counts = (over: Partial<SessionCounts> = {}): SessionCounts => ({ unfinished: 0, reading: 0, ...over });
 const worktree = (over: Partial<WorkspaceFacts> = {}): WorkspaceFacts => ({ workspaceKind: "worktree", ...over });
 
 test("a session waiting for a permission is not done", () => {
@@ -37,7 +38,10 @@ test("a session with running background work or waiting on other agents is not d
   assert.equal(code(idle({ backgroundWork: { count: 2, runningCount: 1 } })), "background");
   // runningCount wins over count when the daemon gives it.
   assert.equal(code(idle({ backgroundWork: { count: 2, runningCount: 0 } })), null);
-  assert.equal(code(idle({ waitingOn: 1 })), "background");
+  // waitingOn counts the background work too; only what is above it is other agents.
+  assert.deepEqual(agentBlock(idle({ backgroundWork: { count: 1, runningCount: 1 }, waitingOn: 1 }), ctx()), { code: "background", params: { on: "work" } });
+  assert.deepEqual(agentBlock(idle({ backgroundWork: { count: 1, runningCount: 1 }, waitingOn: 2 }), ctx()), { code: "background", params: { on: "agents" } });
+  assert.deepEqual(agentBlock(idle({ waitingOn: 1 }), ctx()), { code: "background", params: { on: "agents" } });
 });
 
 test("a heartbeat alone does not block but is listed as an effect", () => {
@@ -86,18 +90,17 @@ test("an open unmerged PR blocks even when approved and green; a merged or close
 });
 
 test("a pinned, main-checkout or heartbeat workspace is not pre-checked", () => {
-  assert.equal(workspaceBlock(worktree({ pinnedAt: "2026-12-01T00:00:00Z" }), [], null)?.code, "pinned");
-  assert.equal(workspaceBlock(worktree({ workspaceKind: "local_checkout" }), [], null)?.code, "not_worktree");
-  assert.equal(workspaceBlock(worktree({ heartbeatCount: 1 }), [], null)?.code, "heartbeat");
-  assert.equal(workspaceBlock(worktree(), [], { number: 3 })?.code, "pr_open");
-  assert.equal(workspaceBlock(worktree(), [{ checked: true }], null), null);
+  assert.equal(workspaceBlock(worktree({ pinnedAt: "2026-12-01T00:00:00Z" }), counts(), null)?.code, "pinned");
+  assert.equal(workspaceBlock(worktree({ workspaceKind: "local_checkout" }), counts(), null)?.code, "not_worktree");
+  assert.equal(workspaceBlock(worktree({ heartbeatCount: 1 }), counts(), null)?.code, "heartbeat");
+  assert.equal(workspaceBlock(worktree(), counts(), { number: 3 })?.code, "pr_open");
+  assert.equal(workspaceBlock(worktree(), counts(), null), null);
 });
 
-test("a workspace with an unchecked session is not pre-checked and says how many", () => {
-  assert.deepEqual(workspaceBlock(worktree(), [{ checked: true }, { checked: false }, { checked: false }], null), {
-    code: "busy_sessions",
-    params: { count: 2 },
-  });
+test("a workspace with an unfinished session is not pre-checked and says how many", () => {
+  assert.deepEqual(workspaceBlock(worktree(), counts({ unfinished: 2 }), null), { code: "busy_sessions", params: { count: 2 } });
+  // Until every session was read, how many are unfinished is not known.
+  assert.deepEqual(workspaceBlock(worktree(), counts({ unfinished: 2, reading: 1 }), null), { code: "reading_sessions", params: { count: 1 } });
 });
 
 test('"worktree folder is removed" appears only for a Paseo-owned worktree; otherwise "folder stays"', () => {
@@ -109,4 +112,8 @@ test('"worktree folder is removed" appears only for a Paseo-owned worktree; othe
     { code: "dirty" },
     { code: "unpushed", params: { count: 2 } },
   ]);
+});
+
+test("open terminals are listed as closed with the workspace", () => {
+  assert.deepEqual(workspaceEffects(worktree(), 2), [{ code: "folder_kept" }, { code: "terminals", params: { count: 2 } }]);
 });

@@ -104,6 +104,10 @@ test("provider choice: ready Claude first, small model first", () => {
   assert.deepEqual(pickModel([{ provider: "claude", status: "error", models, modes: plan }, x]), { model: "x/dflt", modeId: "ask" });
   assert.equal(pickModel([{ provider: "claude", status: "ready", enabled: false, models, modes: plan }]), null);
   assert.equal(pickModel([]), null);
+  // Whole words only: "gemini" is not a mini, and "fast" is not a size.
+  const named = (...ids: string[]) => claude([{ provider: "claude", status: "ready", models: ids.map((id) => ({ id, isDefault: id === "dflt" })) }]);
+  assert.equal(named("gemini-pro", "breakfast", "dflt"), "claude/dflt");
+  assert.equal(named("dflt", "gpt-5-mini"), "claude/gpt-5-mini");
 });
 
 test("a provider without a read-only mode never judges", () => {

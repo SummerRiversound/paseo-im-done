@@ -75,10 +75,11 @@ export function agentBlock(a: AgentFacts, ctx: BlockContext): Reason | null {
   if (a.pendingPermissions.length > 0 || a.attentionReason === "permission") return { code: "permission" };
   if (a.status === "running" || a.status === "initializing" || a.activeTurn) return { code: "running" };
   if (ctx.queue === "failed" || ctx.queue > 0) return { code: "queued" };
-  // `on` tells the client which live value can clear it: its snapshot has the work count, not waitingOn.
-  const bg = a.backgroundWork;
-  if ((bg?.runningCount ?? bg?.count ?? 0) > 0) return { code: "background", params: { on: "work" } };
-  if ((a.waitingOn ?? 0) > 0) return { code: "background", params: { on: "agents" } };
+  // waitingOn counts the background work and the agents it waits for. `on` tells the client which live
+  // value can clear it: its snapshot has the work count, not waitingOn.
+  const work = a.backgroundWork?.runningCount ?? a.backgroundWork?.count ?? 0;
+  if ((a.waitingOn ?? 0) > work) return { code: "background", params: { on: "agents" } };
+  if (work > 0) return { code: "background", params: { on: "work" } };
   if (ctx.role === "current") return null;
   if (a.status === "error" || a.attentionReason === "error") return { code: "error" };
   if (ctx.role !== "sibling") return null;
@@ -94,21 +95,32 @@ export function agentEffects(a: AgentFacts): Reason[] {
   return (a.backgroundWork?.heartbeatCount ?? 0) > 0 ? [{ code: "heartbeat" }] : [];
 }
 
+export interface SessionCounts {
+  /** Not found done, once read. */
+  unfinished: number;
+  /** Still being read: no verdict yet, so neither done nor not. */
+  reading: number;
+  /** There are more sessions than were listed. */
+  truncated?: boolean;
+}
+
 /** The first rule that keeps the workspace from being pre-checked, or null. */
-export function workspaceBlock(ws: WorkspaceFacts, sessionRows: readonly { checked: boolean }[], prOpen: OpenPr | null): Reason | null {
+export function workspaceBlock(ws: WorkspaceFacts, sessions: SessionCounts, prOpen: OpenPr | null): Reason | null {
   if (ws.pinnedAt) return { code: "pinned" };
   if (ws.workspaceKind !== "worktree") return { code: "not_worktree" };
   if ((ws.heartbeatCount ?? 0) > 0) return { code: "heartbeat" };
   if (prOpen) return prOpen.number === undefined ? { code: "pr_open" } : { code: "pr_open", params: { number: prOpen.number } };
-  const busy = sessionRows.filter((r) => !r.checked).length;
-  if (busy > 0) return { code: "busy_sessions", params: { count: busy } };
+  if (sessions.truncated) return { code: "too_many_sessions" };
+  if (sessions.reading > 0) return { code: "reading_sessions", params: { count: sessions.reading } };
+  if (sessions.unfinished > 0) return { code: "busy_sessions", params: { count: sessions.unfinished } };
   return null;
 }
 
-/** What archiving the workspace does to its folder and branch; always listed. */
-export function workspaceEffects(ws: WorkspaceFacts): Reason[] {
+/** What archiving the workspace does to its folder, branch and terminals; always listed. */
+export function workspaceEffects(ws: WorkspaceFacts, terminals = 0): Reason[] {
   const git = ws.gitRuntime;
   const out: Reason[] = [{ code: git?.isPaseoOwnedWorktree === true ? "worktree_removed" : "folder_kept" }];
+  if (terminals > 0) out.push({ code: "terminals", params: { count: terminals } });
   if (git?.isDirty === true) out.push({ code: "dirty" });
   if ((git?.aheadOfOrigin ?? 0) > 0) out.push({ code: "unpushed", params: { count: git!.aheadOfOrigin! } });
   return out;
