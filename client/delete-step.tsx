@@ -7,9 +7,9 @@ import { deleteDefaults, deleteHold } from "../shared/plan";
 import type { Row } from "../shared/rpc";
 import type { T } from "./messages";
 import { effectText, reasonText, verdictText } from "./reason-text";
-import { RowLabel, rowTitle } from "./rows";
+import { Announce, RowLabel, spokenRow } from "./rows";
 
-const ARM_MS = 3000;
+const ARM_MS = 5000;
 // Same guard as the archive button: a press right after the list changed was aimed at the old list.
 const SETTLE_MS = 500;
 // A confirm this soon after arming is the second click of a double-click, not a confirm.
@@ -78,6 +78,7 @@ export function DeleteStep(props: {
   const label = armed ? t("deleteConfirm") : t("deleteSessions", { count: picked.length });
   return (
     <View>
+      <Announce text={armed ? label : ""} />
       {rows.map((row, i) => {
         const isWs = row.kind === "workspace";
         const hold = held(row);
@@ -91,7 +92,9 @@ export function DeleteStep(props: {
             key={row.key}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: on, disabled: off }}
-            accessibilityLabel={rowTitle(t, row)}
+            aria-checked={on}
+            aria-disabled={off}
+            accessibilityLabel={spokenRow(t, row, notes)}
             disabled={off}
             onPress={() => toggle(row.key)}
             style={{
@@ -132,6 +135,7 @@ export function DeleteStep(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: !!why || busy }}
+            aria-disabled={!!why || busy}
             accessibilityLabel={label}
             disabled={!!why || busy}
             onPress={press}

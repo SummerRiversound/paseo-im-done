@@ -18,7 +18,7 @@ import { type T, useT } from "./messages";
 import { DeleteStep } from "./delete-step";
 import { CLOSE_ACTION, foldPanels, OPEN_ACTION, PANEL_SCOPE } from "./panel-state";
 import { reasonText } from "./reason-text";
-import { CheckRow, ResultRow } from "./rows";
+import { Announce, CheckRow, ResultRow } from "./rows";
 import { isMacWeb } from "./web";
 
 export interface PanelProps {
@@ -37,7 +37,7 @@ export interface PanelProps {
 type ScanEvent = SubscriptionEvent<typeof scanSubscription>;
 type Phase = "ready" | "armed" | "running" | "result";
 
-const ARM_MS = 3000;
+const ARM_MS = 5000;
 // A press this soon after the list appears or a row changes is ignored: it was aimed at what was there before.
 const SETTLE_MS = 500;
 // A confirm this soon after arming is the second click of a double-click, not a confirm.
@@ -103,7 +103,8 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       held.current.push(e);
     } else if (e.type === "list") {
       if (frozen.current) return;
-      retries.current = 0;
+      // Reading goes on after the list: only its end says the scan came through.
+      if (!e.rows.some((r) => r.state === "reading" || r.reason?.code === "reading_sessions")) retries.current = 0;
       listedAt.current = Date.now();
       setRows(e.rows);
       setOverrides(new Map());
@@ -114,6 +115,8 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       listedAt.current = Date.now();
       disarm();
       setRows((rs) => rs && rs.map((r) => (r.key === e.row.key ? e.row : r)));
+    } else {
+      retries.current = 0;
     }
   };
   const scan = useSubscription(
@@ -144,8 +147,9 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   useActionHandler(CLOSE_ACTION, () => onClose(), { scope });
 
   // On web, the opening shortcut leaves focus in the composer; move it to the button so Enter presses
-  // it. Only once, right at the opening (the button is there, disabled, while the list loads): focus
-  // never jumps later, when the list arrives and the user may be typing elsewhere.
+  // it instead of sending the draft. Only once, right at the opening: focus never jumps later, when the
+  // list arrives and the user may be typing elsewhere. The button is busy then, not disabled: a browser
+  // gives a disabled button no focus.
   const button = useRef<View>(null);
   useEffect(() => {
     if (focusOnOpen && Platform.OS === "web") (button.current as unknown as { focus?: () => void } | null)?.focus?.();
@@ -166,8 +170,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   })();
   // Blocks the delete step only: archiving a busy session is allowed (a message brings it back), it warns.
   const sessionWhy = inFlight ? (inFlight.code === "running" || inFlight.code === "permission" ? t("turnRunning") : reasonText(t, inFlight)) : null;
-  const currentChecked = checked.some((r) => r.role === "current");
-  const confirm = needsConfirm(checked, draft) ?? (inFlight && currentChecked ? ({ key: "archiveConfirm", count: 1 } as const) : null);
+  const confirm = needsConfirm(checked, draft, !!inFlight);
   const liveWhy = wsState !== "live" ? t("workspaceGone") : null;
   const disabledWhy = liveWhy ?? (checked.length === 0 ? t("nothingChecked") : null);
 
@@ -257,7 +260,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
   const wsRow = rows?.find((r) => r.kind === "workspace");
   const ownChecks = effectiveChecks(rows ?? [], wsRow ? new Map(overrides).set(wsRow.key, false) : overrides);
   const sessionsOnly = (rows ?? []).filter((r) => r.kind === "agent" && ownChecks.get(r.key)?.checked);
-  const sessionsConfirm = needsConfirm(sessionsOnly, draft);
+  const sessionsConfirm = needsConfirm(sessionsOnly, draft, !!inFlight);
   const pressSessionsOnly = () => {
     if (liveWhy || phase === "running" || sessionsOnly.length === 0) return;
     if (sessionsConfirm && !sessionsArmed) {
@@ -297,9 +300,11 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     <Pressable
       ref={button}
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!why || busy }}
+      accessibilityState={{ disabled: !!why, busy }}
+      aria-disabled={!!why}
+      aria-busy={busy}
       accessibilityLabel={armed && confirm ? confirmLabel(t, confirm) : t("archive")}
-      disabled={!!why || busy}
+      disabled={!!why}
       onPress={press}
       // Focus moved away (a click into the composer): a half-made confirm is dropped.
       onBlur={disarm}
@@ -324,6 +329,12 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     </Pressable>
   );
 
+  const resultLine = (() => {
+    if (!rows || phase !== "result") return "";
+    const s = summary(t, rows, results);
+    return s.partial ?? (s.text ? t(lastAction === "delete" ? "toastDeleted" : "toastArchived", { summary: s.text }) : "");
+  })();
+
   let body;
   let footer = null;
   if (lost && retries.current >= SCAN_RETRIES) {
@@ -337,11 +348,10 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
       </View>
     );
   } else if (rows && phase === "result") {
-    const s = summary(t, rows, results);
     footer = (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: sm(theme) }}>
-          {s.partial ?? (s.text ? t(results.some((r) => r.status === "deleted") ? "toastDeleted" : "toastArchived", { summary: s.text }) : "")}
+          {resultLine}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -454,6 +464,7 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
     // The chat draws the frame: no card border or fill here, one top line to set it apart from the chat.
     <View style={{ marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.border }}>
       {header}
+      <Announce text={armed && confirm ? confirmLabel(t, confirm) : sessionsArmed && sessionsConfirm ? confirmLabel(t, sessionsConfirm) : phase === "result" ? resultLine : (head?.text ?? "")} />
       {head && phase !== "result" && !deleting ? (
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingBottom: 6 }}>
           <View style={{ paddingTop: 2 }}>

@@ -11,21 +11,22 @@ import { effectText, reasonText, verdictText } from "./reason-text";
 const sm = (theme: PluginTheme) => theme.fontSize?.sm ?? 12;
 const base = (theme: PluginTheme) => theme.fontSize?.base ?? 14;
 
-/** The row's label: this session, a subagent and the workspace are named as such. */
-export function rowTitle(t: T, row: Row): string {
-  const title = row.title.trim() || t("untitled");
-  if (row.role === "current") return t("rowCurrent", { title });
-  if (row.role === "subagent") return t("rowSubagent", { title });
-  if (row.role === "workspace") return t("rowWorkspace", { title });
-  return title;
-}
-
 const KIND = {
   current: { icon: "MessageSquare", key: "kindCurrent" },
   subagent: { icon: "Bot", key: "kindSubagent" },
   sibling: { icon: "MessageSquare", key: "kindSession" },
   workspace: { icon: "FolderGit2", key: "kindWorkspace" },
 } as const;
+
+/** The row as a screen reader says it: what it is, its title, then everything the row shows. */
+export const spokenRow = (t: T, row: Row, shown: readonly string[]) => [t(KIND[row.role].key), row.title.trim() || t("untitled"), ...shown].filter(Boolean).join(", ");
+
+/** Says `text` to a screen reader when it changes; nothing to see. */
+export const Announce = ({ text }: { text: string }) => (
+  <View aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>
+    <Text>{text}</Text>
+  </View>
+);
 
 /** What the row is (this session, a subagent, a session, the workspace) as a tag, then its title. */
 export function RowLabel({ theme, t, row }: { theme: PluginTheme; t: T; row: Row }) {
@@ -80,12 +81,17 @@ export function CheckRow(props: {
   const why = reasonText(t, row.reason);
   const against = check.checked && againstVerdict(row);
   const effects = [...(draft && row.role === "current" ? [t("effectDraft")] : []), ...row.effects.map((e) => effectText(t, e))].filter(Boolean);
+  const state = row.state === "reading" ? t("reading") : row.verdict ? verdictText(t, row.verdict) : "";
+  const quote = row.quote ? t("endsWith", { quote: stripMarks(row.quote) }) : "";
+  const goesWith = check.locked ? t(check.locked === "workspace" ? "rowGoesWith" : "rowGoesWithSession") : "";
   const lockedOrOff = disabled || check.locked !== null;
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: check.checked, disabled: lockedOrOff }}
-      accessibilityLabel={rowTitle(t, row)}
+      aria-checked={check.checked}
+      aria-disabled={lockedOrOff}
+      accessibilityLabel={spokenRow(t, row, [state, why, quote, goesWith, ...effects])}
       disabled={lockedOrOff}
       onPress={() => onToggle(row.key)}
       style={{
@@ -106,23 +112,19 @@ export function CheckRow(props: {
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <RowLabel theme={theme} t={t} row={row} />
-          {row.state === "reading" ? (
-            <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{t("reading")}</Text>
-          ) : row.verdict ? (
-            <Text style={{ color: row.verdict === "done" ? c.statusSuccess : c.foregroundMuted, fontSize: sm(theme) }}>{verdictText(t, row.verdict)}</Text>
-          ) : null}
+          {state ? <Text style={{ color: row.verdict === "done" ? c.statusSuccess : c.foregroundMuted, fontSize: sm(theme) }}>{state}</Text> : null}
         </View>
         {why ? (
           <Line theme={theme} lines={2} color={against ? c.statusDanger : row.verdict === "done" ? c.statusSuccess : undefined}>
             {why}
           </Line>
         ) : null}
-        {row.quote ? (
+        {quote ? (
           <Line theme={theme} lines={2}>
-            {t("endsWith", { quote: stripMarks(row.quote) })}
+            {quote}
           </Line>
         ) : null}
-        {check.locked ? <Line theme={theme}>{t(check.locked === "workspace" ? "rowGoesWith" : "rowGoesWithSession")}</Line> : null}
+        {goesWith ? <Line theme={theme}>{goesWith}</Line> : null}
         {effects.map((e) => (
           <Line key={e} theme={theme}>
             {e}

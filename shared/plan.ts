@@ -203,22 +203,29 @@ export function effectiveChecks(rows: readonly Row[], overrides: ReadonlyMap<str
 }
 
 /**
- * A checked row the rules or the AI did not clear, or one that takes such a hidden subagent along. This
- * session while it is still being read is not one: there is nothing to warn about yet.
+ * A row the rules or the AI did not clear. This session while it is still being read is not one: there
+ * is nothing to warn about yet.
  */
 export const againstVerdict = (r: Row) =>
-  r.state === "blocked" ||
-  (r.state === "reading" && r.role !== "current") ||
-  (r.verdict !== undefined && r.verdict !== "done") ||
-  r.effects.some((e) => e.code === "subagents_too" && Number(e.params?.unfinished) > 0);
+  r.state === "blocked" || (r.state === "reading" && r.role !== "current") || (r.verdict !== undefined && r.verdict !== "done");
 
-export type Confirm = { key: "archiveConfirmWorkspace" } | { key: "archiveConfirm"; count: number } | { key: "archiveConfirmDraft" };
+/** Unfinished subagents the settings hide that go with this row. */
+const hiddenUnfinished = (r: Row) => Number(r.effects.find((e) => e.code === "subagents_too")?.params?.unfinished ?? 0);
 
-/** Whether the run needs a second press, and which label asks for it (first match wins). */
-export function needsConfirm(checked: readonly Row[], draft: boolean): Confirm | null {
+export type Confirm =
+  | { key: "archiveConfirmWorkspace" | "archiveConfirmWorking" | "archiveConfirmNotDone" | "archiveConfirmDraft" }
+  | { key: "archiveConfirm"; count: number };
+
+/**
+ * Whether the run needs a second press, and which label says why (first match wins). `working`: this
+ * session has work going right now, read live.
+ */
+export function needsConfirm(checked: readonly Row[], draft: boolean, working = false): Confirm | null {
   if (checked.some((r) => r.kind === "workspace")) return { key: "archiveConfirmWorkspace" };
-  const against = checked.filter(againstVerdict).length;
-  if (against > 0) return { key: "archiveConfirm", count: against };
+  const against = checked.filter((r) => againstVerdict(r) || (working && r.role === "current"));
+  const count = against.length + checked.reduce((n, r) => n + hiddenUnfinished(r), 0);
+  if (count === 1 && against[0]?.role === "current") return { key: working || deleteHold(against[0]) ? "archiveConfirmWorking" : "archiveConfirmNotDone" };
+  if (count > 0) return { key: "archiveConfirm", count };
   if (draft && checked.some((r) => r.role === "current")) return { key: "archiveConfirmDraft" };
   return null;
 }
