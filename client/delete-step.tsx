@@ -7,7 +7,7 @@ import { deleteDefaults, deleteHold } from "../shared/plan";
 import type { Row } from "../shared/rpc";
 import type { T } from "./messages";
 import { effectText, reasonText } from "./reason-text";
-import { rowTitle } from "./rows";
+import { RowLabel, rowTitle } from "./rows";
 
 const ARM_MS = 3000;
 // Same guard as the archive button: a press right after the list changed was aimed at the old list.
@@ -110,9 +110,9 @@ export function DeleteStep(props: {
               <Icon name={isWs ? "Lock" : on ? "SquareCheck" : "Square"} size={16} color={on ? c.statusDanger : c.foregroundMuted} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text numberOfLines={1} style={{ color: c.foreground, fontSize: base(theme) }}>
-                {rowTitle(t, row)}
-              </Text>
+              <View style={{ flexDirection: "row" }}>
+                <RowLabel theme={theme} t={t} row={row} />
+              </View>
               {notes.map((n) => (
                 <Text key={n} numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>
                   {n}

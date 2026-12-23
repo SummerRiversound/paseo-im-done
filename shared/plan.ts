@@ -188,3 +188,42 @@ export function orderSteps<S extends Pick<Step, "role">>(action: "archive" | "de
   const order = action === "archive" ? ARCHIVE_ORDER : DELETE_ORDER;
   return [...steps].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
 }
+
+/** Which rows the card shows, from the plugin settings. */
+export interface Show {
+  thisSession: boolean;
+  subagents: boolean;
+  siblings: boolean;
+  workspace: boolean;
+}
+export const ALL_SHOWN: Show = { thisSession: true, subagents: true, siblings: true, workspace: true };
+
+const shownBy: Record<Row["role"], keyof Show | null> = { current: "thisSession", subagent: "subagents", sibling: "siblings", workspace: "workspace", member: null };
+
+/**
+ * The rows the settings show. A hidden row still goes with what is archived, so the rows shown say
+ * so: this session takes its subagents along, and the workspace takes every session in it.
+ */
+export function visibleRows(rows: readonly Row[], show: Show): Row[] {
+  const isShown = (r: Row) => {
+    const k = shownBy[r.role];
+    return k === null || show[k];
+  };
+  const hiddenSubs = rows.filter((r) => r.role === "subagent" && !isShown(r)).length;
+  const hiddenAgents = rows.filter((r) => r.kind === "agent" && !isShown(r)).length;
+  return rows.filter(isShown).map((r) => {
+    if (r.role === "current" && hiddenSubs > 0) return { ...r, effects: [...r.effects, { code: "subagents_too", params: { count: hiddenSubs } }] };
+    if (r.kind === "workspace" && hiddenAgents > 0) return { ...r, effects: [...r.effects, { code: "hidden_sessions", params: { count: hiddenAgents } }] };
+    return r;
+  });
+}
+
+/**
+ * Whether a session's last turn is read (sentence rules and AI): only when its row is shown or it
+ * decides the workspace row's default. Subagents are never read; this session not when it is off.
+ */
+export function needsReading(role: SessionRole, show: Show, judgeThisSession: boolean): boolean {
+  if (role === "current") return judgeThisSession && (show.thisSession || show.workspace);
+  if (role === "sibling") return show.siblings || show.workspace;
+  return false;
+}

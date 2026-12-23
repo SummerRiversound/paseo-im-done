@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Row } from "../shared/rpc";
-import { agentStamp, checkPlan, deleteDefaults, deleteHold, stampBase, stampHasCursor, stampMatches, effectiveChecks, needsConfirm, orderSteps, type SessionInput, sessionRow, workspaceRow, workspaceStamp } from "../shared/plan.ts";
+import { agentStamp, checkPlan, deleteDefaults, deleteHold, needsReading, visibleRows, ALL_SHOWN, stampBase, stampHasCursor, stampMatches, effectiveChecks, needsConfirm, orderSteps, type SessionInput, sessionRow, workspaceRow, workspaceStamp } from "../shared/plan.ts";
 
 const agent = (id: string, over: Partial<SessionInput["agent"]> = {}): SessionInput["agent"] => ({
   id,
@@ -200,4 +200,36 @@ test("this session not found done keeps the workspace unchecked", () => {
 test("the delete step does not pre-select this session when it was not found done", () => {
   const notDone = sessionRow({ agent: agent("cur"), role: "current", block: null, cursor: "e:1", verdict: { verdict: "waiting_user", reason: { code: "ai" } } });
   assert.equal(deleteDefaults([notDone]).get("agent:cur"), false);
+});
+
+test("rows the settings hide are left out, and what archiving still takes with them is said on the rows shown", () => {
+  const rows: Row[] = [
+    sessionRow({ agent: agent("cur"), role: "current", block: null }),
+    sessionRow({ agent: agent("s1"), role: "subagent", block: null, parentKey: "agent:cur" }),
+    sessionRow({ agent: agent("s2"), role: "subagent", block: null, parentKey: "agent:cur" }),
+    sibling("a"),
+    workspaceRow({ ws, sessionRows: [], prOpen: null, visibleAgentIds: [] }),
+  ];
+  assert.deepEqual(keys(visibleRows(rows, ALL_SHOWN)), keys(rows));
+  const noSubs = visibleRows(rows, { ...ALL_SHOWN, subagents: false, siblings: false });
+  assert.deepEqual(keys(noSubs), ["agent:cur", "workspace:wks_1"]);
+  // Archiving this session archives its subagents; archiving the workspace archives every session in it.
+  assert.deepEqual(noSubs[0].effects, [{ code: "subagents_too", params: { count: 2 } }]);
+  assert.deepEqual(noSubs[1].effects.at(-1), { code: "hidden_sessions", params: { count: 3 } });
+  // The input rows are not changed.
+  assert.deepEqual(rows[0].effects, []);
+  const wsOnly = visibleRows(rows, { thisSession: false, subagents: false, siblings: false, workspace: true });
+  assert.deepEqual(keys(wsOnly), ["workspace:wks_1"]);
+  assert.deepEqual(wsOnly[0].effects.at(-1), { code: "hidden_sessions", params: { count: 4 } });
+  assert.deepEqual(visibleRows(rows, { thisSession: false, subagents: false, siblings: false, workspace: false }), []);
+});
+
+test("a session is read only when its row or the workspace row it decides is shown", () => {
+  assert.equal(needsReading("sibling", ALL_SHOWN, true), true);
+  assert.equal(needsReading("sibling", { ...ALL_SHOWN, siblings: false }, true), true); // the workspace row still needs it
+  assert.equal(needsReading("sibling", { ...ALL_SHOWN, siblings: false, workspace: false }, true), false);
+  assert.equal(needsReading("current", ALL_SHOWN, true), true);
+  assert.equal(needsReading("current", ALL_SHOWN, false), false); // "Judge this session" is off
+  assert.equal(needsReading("current", { ...ALL_SHOWN, thisSession: false, workspace: false }, true), false);
+  assert.equal(needsReading("subagent", ALL_SHOWN, true), false);
 });

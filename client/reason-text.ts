@@ -42,6 +42,8 @@ export function effectText(t: T, effect: Reason): string {
     case "dirty": return t("effectDirty");
     case "unpushed": return t("effectUnpushed", { count: num(effect.params?.count) });
     case "draft": return t("effectDraft");
+    case "subagents_too": return t("effectSubagentsToo", { count: num(effect.params?.count) });
+    case "hidden_sessions": return t("effectHiddenSessions", { count: num(effect.params?.count) });
     default: return "";
   }
 }

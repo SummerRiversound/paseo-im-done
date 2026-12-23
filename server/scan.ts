@@ -2,7 +2,7 @@ import type { SubscriptionEvent, SubscriptionInput } from "@getpaseo/plugin";
 import type { PluginSettings, PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import { sentenceBlock } from "../shared/heuristics";
 import { type JudgeItem, MAX_JUDGED, pickForJudge } from "../shared/judge";
-import { agentKey, type SessionInput, sessionRow, workspaceRow } from "../shared/plan";
+import { ALL_SHOWN, agentKey, needsReading, type SessionInput, type Show, sessionRow, visibleRows, workspaceRow } from "../shared/plan";
 import type { Row, scanSubscription } from "../shared/rpc";
 import { agentBlock, openPr, type SessionRole } from "../shared/rules";
 import type { prefSettings } from "../shared/settings";
@@ -47,6 +47,8 @@ export async function serveScan(input: Input, { paseo, push, signal }: Ctx, pref
   // Off in the plugin settings: this session is not read; only its live state (a turn, a permission) warns.
   const saved = await prefs.read();
   const judgeThisSession = saved.status !== "ready" || saved.values.judgeThisSession;
+  // Rows the user chose to see; hidden ones are still read when they decide a row shown.
+  const show: Show = saved.status === "ready" ? saved.values.show : ALL_SHOWN;
   const now = new Date();
   const prOpen = openPr(ws);
   const queues = await Promise.all(sessions.map((s) => queueLength(paseo, s.agent.id)));
@@ -55,7 +57,7 @@ export async function serveScan(input: Input, { paseo, push, signal }: Ctx, pref
     sessions.map(async ({ agent, role }, i): Promise<Row> => {
       const parentKey = role === "subagent" ? agentKey(current.id) : undefined;
       const block = agentBlock(agent, { queue: queues[i], prOpen, now, timeZone: input.timeZone, role });
-      if (block || role === "subagent" || (role === "current" && !judgeThisSession)) return sessionRow({ agent, role, block, parentKey });
+      if (block || !needsReading(role, show, judgeThisSession)) return sessionRow({ agent, role, block, parentKey });
       // Stage 2: read the last turn; one that cannot be read blocks this row, not the scan.
       try {
         const { turn, cursor } = await lastTurn(paseo, agent.id);
@@ -74,13 +76,13 @@ export async function serveScan(input: Input, { paseo, push, signal }: Ctx, pref
 
   const canDelete = (await cli) !== null;
   if (signal.aborted) return;
-  await push({ type: "list", rows, project: null, canDelete });
+  await push({ type: "list", rows: visibleRows(rows, show), project: null, canDelete });
   const blocked = rows.filter((r) => r.state === "blocked").length;
   console.log(`[im-done] scan: ${rows.length - 1} sessions, ${blocked} blocked, ${toJudge.length} to read`);
 
   if (toJudge.length > 0) {
     // Not awaited: the subscription is open now, and the rows follow as the judge answers.
-    void judge(input, { paseo, push, signal }, ws, rows, toJudge, wsRow).catch((e) =>
+    void judge(input, { paseo, push, signal }, ws, rows, toJudge, wsRow, show).catch((e) =>
       console.log(`[im-done] judge step failed: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`),
     );
   }
@@ -95,6 +97,7 @@ async function judge(
   listed: readonly Row[],
   toJudge: readonly ToJudge[],
   wsRow: (sessionRows: readonly Row[]) => Row,
+  show: Show,
 ) {
   const items = toJudge.map(
     (s): JudgeItem => ({
@@ -106,6 +109,13 @@ async function judge(
     }),
   );
   const rows = [...listed]; // the pushed list stays as it was sent
+  // Pushes a changed row as the card shows it (with its notes), or nothing when the settings hide it.
+  const pushShown = async (row: Row) => {
+    const i = rows.findIndex((r) => r.key === row.key);
+    if (i >= 0) rows[i] = row;
+    const shown = visibleRows(rows, show).find((r) => r.key === row.key);
+    if (shown && !signal.aborted) await push({ type: "row", row: shown });
+  };
   // This session is always read: its verdict is the line the user looks at first.
   const isCurrent = (i: JudgeItem) => i.id === input.agentId;
   const picked = pickForJudge(items.filter((i) => !isCurrent(i)), MAX_JUDGED - (items.some(isCurrent) ? 1 : 0));
@@ -124,14 +134,10 @@ async function judge(
       const v = verdicts.get(agent.id) ?? { verdict: "unclear" as const, reason: "" };
       verdict = { verdict: v.verdict, reason: v.reason ? { code: "ai", text: v.reason } : { code: "ai" } };
     }
-    const row = sessionRow({ agent, role, block: null, cursor, quote: turn.quote || undefined, verdict });
-    const i = rows.findIndex((r) => r.key === row.key);
-    if (i >= 0) rows[i] = row;
     if (signal.aborted) return;
-    await push({ type: "row", row });
+    await pushShown(sessionRow({ agent, role, block: null, cursor, quote: turn.quote || undefined, verdict }));
   }
-  const w = wsRow(rows.filter((r) => r.kind === "agent"));
   if (signal.aborted) return;
-  await push({ type: "row", row: w });
+  await pushShown(wsRow(rows.filter((r) => r.kind === "agent")));
   await push({ type: "judged", failed });
 }

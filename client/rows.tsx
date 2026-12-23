@@ -20,6 +20,42 @@ export function rowTitle(t: T, row: Row): string {
   return title;
 }
 
+const KIND = {
+  current: { icon: "MessageSquare", key: "kindCurrent" },
+  subagent: { icon: "Bot", key: "kindSubagent" },
+  sibling: { icon: "MessageSquare", key: "kindSession" },
+  member: { icon: "MessageSquare", key: "kindSession" },
+  workspace: { icon: "FolderGit2", key: "kindWorkspace" },
+} as const;
+
+/** What the row is (this session, a subagent, a session, the workspace) as a tag, then its title. */
+export function RowLabel({ theme, t, row }: { theme: PluginTheme; t: T; row: Row }) {
+  const c = theme.colors;
+  const kind = KIND[row.role];
+  const mine = row.role === "current";
+  return (
+    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          paddingVertical: 2,
+          borderRadius: 6,
+          backgroundColor: mine ? c.accent : c.surface2,
+        }}
+      >
+        <Icon name={kind.icon} size={12} color={mine ? c.accentForeground : c.foregroundMuted} />
+        <Text style={{ color: mine ? c.accentForeground : c.foregroundMuted, fontSize: sm(theme), fontWeight: "600" }}>{t(kind.key)}</Text>
+      </View>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: base(theme) }}>
+        {row.title.trim() || t("untitled")}
+      </Text>
+    </View>
+  );
+}
+
 function Line({ theme, color, lines = 1, children }: { theme: PluginTheme; color?: string; lines?: number; children: ReactNode }) {
   return (
     <Text numberOfLines={lines} style={{ color: color ?? theme.colors.foregroundMuted, fontSize: sm(theme), lineHeight: sm(theme) + 5 }}>
@@ -70,9 +106,7 @@ export function CheckRow(props: {
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: base(theme) }}>
-            {rowTitle(t, row)}
-          </Text>
+          <RowLabel theme={theme} t={t} row={row} />
           {row.state === "reading" ? (
             <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{t("reading")}</Text>
           ) : row.verdict ? (
@@ -151,9 +185,7 @@ export function ResultRow(props: {
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: base(theme) }}>
-            {rowTitle(t, row)}
-          </Text>
+          <RowLabel theme={theme} t={t} row={row} />
           <Text style={{ color, fontSize: sm(theme) }}>{t(look.key)}</Text>
         </View>
         {restore ? <Line theme={theme}>{restore}</Line> : null}

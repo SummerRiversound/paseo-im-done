@@ -374,6 +374,8 @@ export function DonePanel({ agentId, workspaceId, theme, layout, focusOnOpen, on
         {muted(t("reading"), "LoaderCircle")}
       </View>
     );
+  } else if (!body && rows && rows.length === 0) {
+    body = muted(t("nothingShown"), "EyeOff");
   } else if (!body && rows) {
     const resultOf = new Map(results.map((r) => [r.key, r]));
     const archivedKeys = layout.platform === "web" ? (isMacWeb() ? "⌘Y" : "Ctrl+Y") : null;
