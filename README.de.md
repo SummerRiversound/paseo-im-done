@@ -23,6 +23,12 @@ npm test
 paseo plugin install "$PWD"
 ```
 
+## Unterstützung
+
+Wenn dir dieses Plugin Zeit spart, kannst du mir [einen Kaffee spendieren](https://ko-fi.com/riversound) ☕ Danke!
+
+<a href="https://ko-fi.com/riversound"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="36"></a>
+
 ## Lizenz
 
 MIT
