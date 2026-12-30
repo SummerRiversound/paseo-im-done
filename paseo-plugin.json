@@ -3,6 +3,7 @@
   "name": "im done",
   "description": "See which sessions are really finished, then archive them and their workspace together from one checklist card.",
   "icon": "assets/icon.png",
+  "funding": [{ "url": "https://ko-fi.com/riversound" }],
   "media": [
     "assets/card.png",
     "assets/demo.mp4",

@@ -23,6 +23,12 @@ npm test
 paseo plugin install "$PWD"
 ```
 
+## 후원
+
+이 플러그인이 도움이 됐다면 [커피 한 잔](https://ko-fi.com/riversound)으로 응원해 주실 수 있어요 ☕ 고맙습니다!
+
+<a href="https://ko-fi.com/riversound"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="36"></a>
+
 ## 라이선스
 
 MIT
